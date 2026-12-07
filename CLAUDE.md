@@ -100,7 +100,11 @@ cases/                              # scratch output, git-ignored
 - SI units everywhere, temperatures in **kelvin** internally. Convert only at the
   edges (YAML may accept degC with an explicit unit; reports may print degC).
 - Provisional, ask before relying on them: CLI library (`typer`), packaging
-  (`pip install -e .[dev]` in a venv), repo visibility (public vs private).
+  (`pip install -e .[dev]` in a venv).
+- **The repo is public** (github.com/andrewcoyle1/foamtools, `main`, since 7 Dec 2026):
+  commits use the GitHub noreply email (repo git config); project notes go in the
+  git-ignored `CLAUDE.local.md`. The pre-publication history is the local branch
+  `private-history`: never push it.
 
 ## OpenFOAM version discipline
 
