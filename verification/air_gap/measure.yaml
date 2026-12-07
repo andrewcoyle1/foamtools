@@ -1,0 +1,12 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Q_<patch> outputs are positive INTO their region.
+T_interface_A_solid: T_wall_a_to_gap
+T_interface_A_air: T_gap_to_wall_a
+T_interface_B_air: T_gap_to_wall_b
+T_interface_B_solid: T_wall_b_to_gap
+T_cooled_face: T_cooled
+T_mean_air: T_mean_gap
+Q_in: Q_hot
+Q_into_air: Q_gap_to_wall_a
+Q_out_of_air: -Q_gap_to_wall_b
+Q_out: -Q_cooled

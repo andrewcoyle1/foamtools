@@ -1,0 +1,147 @@
+{
+  "config": {
+    "boundaries": {
+      "cold": {
+        "condition": {
+          "T_K": 299.5858929114559,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "face": [
+            "x+"
+          ],
+          "region": "cavity"
+        }
+      },
+      "hot": {
+        "condition": {
+          "T_K": 300.4141070885441,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "face": [
+            "x-"
+          ],
+          "region": "cavity"
+        }
+      },
+      "insulated": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "face": [
+            "y-",
+            "y+"
+          ],
+          "region": "cavity"
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "z-",
+            "z+"
+          ],
+          "region": "cavity"
+        }
+      }
+    },
+    "description": "2D square cavity of air, hot left wall, cold right wall, insulated top and bottom. Benchmark: average Nusselt number 2.243 at Ra = 1e4, Pr = 0.71.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [],
+    "materials": {
+      "air_benchmark": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 1.8e-05,
+        "note": "",
+        "phase": "gas"
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "refinement_offset": 0
+    },
+    "name": "heated_cavity",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        -9.81,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off"
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "cavity": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.05,
+            0.05,
+            0.000625
+          ]
+        ],
+        "cells": [
+          80,
+          80,
+          1
+        ],
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air_benchmark",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "fluid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.005,
+        "residual": 1e-06,
+        "stop_when_settled": {
+          "Q_W": 5.9e-08,
+          "T_K": 0.0001
+        }
+      },
+      "iterations": 5000,
+      "parallel": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "cc87d30673aea90ab59d6510f729db5cecbccd0f911ba6a61ff59b15c6db671f",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": "db99a2f9bc624f228ebe506197beded5a161e82c",
+    "dirty": true
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.5.0"
+  }
+}

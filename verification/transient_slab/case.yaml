@@ -1,0 +1,40 @@
+# Transient slab: 1D conduction heated from t = 0, means over a time window.
+# Every number here must match Params in analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: transient_slab
+description: >
+  1D transient conduction in a slab starting at the cold-face temperature, heated by a
+  uniform source from t = 0, adiabatic at x = 0. Exact series solution in analytic.py;
+  outputs are means over 20-200 s. See README.md.
+
+materials:
+  slab_test: { phase: solid, k_W_per_mK: 1.0, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+
+geometry: { mode: blocks }
+
+regions:
+  slab:
+    type: solid
+    material: slab_test
+    box_m: [[0.0, 0.0, 0.0], [0.02, 0.01, 0.01]]
+    cells: [100, 1, 1]
+    heat_sources: [{ power_W: 0.2 }]
+
+boundaries:
+  hot_end:
+    where: { region: slab, face: x- }
+    condition: { type: adiabatic }
+  cold_end:
+    where: { region: slab, face: x+ }
+    condition: { type: fixed_temperature, T_K: 323.15 }
+  sides:
+    where: { region: slab, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+run:
+  transient:
+    end_time_s: 200
+    write_interval_s: 50
+    average_from_s: 20
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }

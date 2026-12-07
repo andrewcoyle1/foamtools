@@ -1,0 +1,7 @@
+# How each quantity in expected.yaml is measured. Q_<patch> is positive INTO the region.
+T_centre: T_max_rod
+T_interface_rod: T_rod_to_air
+T_interface_air: T_air_to_rod
+T_mean_rod: T_mean_rod
+T_mean_air: T_mean_air
+Q_out: -Q_cold

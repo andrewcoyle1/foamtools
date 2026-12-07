@@ -1,0 +1,28 @@
+{
+  "cht-steady": {
+    "cases": {
+      "air_gap": "f4d5add8827e4d57328a3a1e32565c68c71396fe383f4d1ac26108e9637ff6ef",
+      "annulus_conduction": "bae39c424b17cb25ee93215227fd7e8449296f98823d13f627cbeb128d1d14e8",
+      "annulus_conduction_gci": "996f54d2d00fb2e666fb3870b436b921b7f48ed6cca3dce09cf00de67012c5f6",
+      "buoyant_annulus": "d02c5806760dc44162cebf318b50a14fb0c31cca5b5f618da347c0f8fe02d44b",
+      "buoyant_channel": "4dfa59ccdbc1cc2bea8cc4cd1fafa047d671af80aa43ce6950d5fd1bd09f5f60",
+      "composite_wall": "7fb6faafa9d3ada8b2ef72ff2cbcdc67261f5cad5be7c537c5757de88ea8283f",
+      "composite_wall_fill": "6043b80473e4333f9799f0241e3dfabd94ff62d8ac904001426719a26dafccb7",
+      "composite_wall_stl": "fdfccd59be0147e840cd13c3d631010a3abb4c5e8ffcdd9c29e5bf823d48fe32",
+      "conjugate_cavity": "8521622bab4ebbea287f34b05bb70b4f66f69ea75ca6608443b12c892ce94696",
+      "conjugate_cavity_stl": "886c4926c9643e01d4ef3848f3a81bff7f4da6d24165351e4663d236e542522d",
+      "convective_slab": "02cfb67f410d31887b9b8461ea78aa8ff36df97fad170e35bc17802eb0ecddce",
+      "heated_cavity": "1aa2590a04b24b9f8a473ef69859698c93271bbe1f17223b8ca12f977a2f6c7b",
+      "heated_cavity_gci": "6c59b1f7d3d9a7af529351bfc48da91caff5f0ccff7663d8dbfb67ae0bddcf38",
+      "heated_cube": "af9cbe06f9196e83e222de2b2be2d450395b8752a899e96973909e4dcf733774",
+      "heated_rod": "1ae31e4df66144f76ddeb13d5981e262a13532ff94328348abfa58a1f8dc8d13",
+      "radiating_channel": "c294be8f67b174accc56b380aed53f329cc718dd423efdfbf3883badb9b2b13f",
+      "radiating_gap": "167179954a6418e8918368724f54636dfbee6e6834a8d6c4adc30a115bfb2cac",
+      "radiating_slab": "47d49577ab692df769370ff222775f2fe008c4917eec958738cb75644bc6f37f",
+      "reradiating_walls": "c5dfee3df86635be2a2b541e33db33bfafcf2f5c2856aa6cd9edf1d0ce032e02",
+      "reradiating_walls_coarse": "76feb8e0345642a6c81c266045797d82062d1451e0464fbf1fa1533371ddf5b7",
+      "transient_slab": "9d8ea46417be47a2f4db8fcfc1e718fe64c52d50a651a6ce56c9d4318ace8c2c"
+    },
+    "version": "0.13.3"
+  }
+}

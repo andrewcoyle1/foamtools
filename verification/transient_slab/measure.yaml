@@ -1,0 +1,8 @@
+# How each quantity in expected.yaml is measured from the case's outputs: every value
+# is a mean over the averaging window (run.transient.average_from_s to end_time_s).
+# Q_<patch> outputs are positive INTO their region.
+T_hot_face: T_hot_end
+T_mean_slab: T_mean_slab
+Q_cold_face: -Q_cold_end
+# rho cp V = 1000 * 1000 * 2e-6 m3 = 2 J/K (a test checks it against analytic.py)
+Q_stored: 2.0 * dTdt_slab

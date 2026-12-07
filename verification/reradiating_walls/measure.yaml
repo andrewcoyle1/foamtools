@@ -1,0 +1,7 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Q_<patch> outputs are positive INTO their region; on a fluid's walls wallHeatFlux
+# includes the radiative flux qr (conduction - qr), so an adiabatic wall's Q is its
+# net heat.
+Q_top: Q_top
+Q_bottom: Q_bottom
+T_top_minus_bottom: T_top - T_bottom

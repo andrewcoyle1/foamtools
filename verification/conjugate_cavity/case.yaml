@@ -1,0 +1,64 @@
+# Conjugate natural convection: square air cavity with one thick conducting wall
+# (Kaminski & Prakash 1986, Ra = 7e4, Kr = 1, D = 0.2). Numbers must match analytic.py;
+# a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: conjugate_cavity
+description: >
+  Hot temperature on the outer face of a thick left wall (k_wall = k_air), square
+  air cavity, cold right wall, insulated top and bottom. Reference Nu 2.08.
+
+materials:
+  air_kp:
+    phase: gas
+    model: ideal_gas
+    molar_mass_kg_per_kmol: 28.96
+    mu_Pa_s: 1.8e-05
+    Pr: 0.7
+    cp_J_per_kgK: 1007.0
+  wall_kp: { phase: solid, k_W_per_mK: 0.025894285714285717, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+
+geometry: { mode: blocks }
+
+regions:
+  wall:
+    type: solid
+    material: wall_kp
+    box_m: [[0.0, 0.0, 0.0], [0.010000000000000002, 0.05, 0.000625]]
+    cells: [16, 80, 1]
+  cavity:
+    type: fluid
+    material: air_kp
+    box_m: [[0.010000000000000002, 0.0, 0.0], [0.060000000000000005, 0.05, 0.000625]]
+    cells: [80, 80, 1]
+
+boundaries:
+  hot:
+    where: { region: wall, face: x- }
+    condition: { type: fixed_temperature, T_K: 302.940160328663 }
+  cold:
+    where: { region: cavity, face: x+ }
+    condition: { type: fixed_temperature, T_K: 297.059839671337 }
+  wall_ends:
+    where: { region: wall, face: [y-, y+] }
+    condition: { type: adiabatic }
+  insulated:
+    where: { region: cavity, face: [y-, y+] }
+    condition: { type: adiabatic }
+  sides_wall:
+    where: { region: wall, face: [z-, z+] }
+    condition: { type: empty }
+  sides_cavity:
+    where: { region: cavity, face: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, -9.81, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: "off" }
+
+run:
+  iterations: 8000
+  write_interval: 500
+  convergence: { residual: 1.0e-6, energy_balance_rel: 0.005 }

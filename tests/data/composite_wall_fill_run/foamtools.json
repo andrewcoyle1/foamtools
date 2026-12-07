@@ -1,0 +1,169 @@
+{
+  "config": {
+    "boundaries": {
+      "cold_end": {
+        "condition": {
+          "T_K": 323.15,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "x+"
+          ]
+        }
+      },
+      "hot_end": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "x-"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ]
+        }
+      }
+    },
+    "description": "Heater and spreader STL boxes with a 2 mm gap between them; the gap is a solid region given only by a point inside it. Exact 1D solution in analytic.py.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.03,
+          0.0005,
+          0.0005
+        ],
+        "min_m": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {}
+    },
+    "interfaces": [],
+    "materials": {
+      "filler": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 5.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2000.0
+      },
+      "heater_si": {
+        "axes": "global",
+        "cp_J_per_kgK": 705.0,
+        "k_W_per_mK": 150.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2330.0
+      },
+      "spreader_al": {
+        "axes": "global",
+        "cp_J_per_kgK": 896.0,
+        "k_W_per_mK": 167.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2700.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.0005,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "composite_wall_fill",
+    "physics": {
+      "ambient": null,
+      "flow": null,
+      "gravity_m_per_s2": null,
+      "radiation": null
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "gap": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "filler",
+        "mesh": null,
+        "point_inside_m": [
+          0.01125,
+          0.00025,
+          0.00025
+        ],
+        "stl": null,
+        "type": "solid"
+      },
+      "heater": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [
+          {
+            "power_W": 0.0125
+          }
+        ],
+        "material": "heater_si",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": "geometry/heater.stl",
+        "type": "solid"
+      },
+      "spreader": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "spreader_al",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": "geometry/spreader.stl",
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-08,
+        "stop_when_settled": null
+      },
+      "iterations": 3000,
+      "parallel": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "952880b8ece8986b7750da0b7f104853223fe0157428e4173dceb6d3824d8525",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "inputs": {
+    "geometry/heater.stl": "73675399f9cda68947c8ae26f00aee855043f90fc3d55e4931ec37721e654a7b",
+    "geometry/spreader.stl": "e0c020c40406a236d15c825506c23622cd957701f8bb09c45c89cee30dd65c3d"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.9.0"
+  }
+}

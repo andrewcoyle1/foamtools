@@ -1,0 +1,169 @@
+{
+  "config": {
+    "boundaries": {
+      "bottom": {
+        "condition": {
+          "T_K": null,
+          "emissivity": 0.5,
+          "type": "wall"
+        },
+        "where": {
+          "face": [
+            "y-"
+          ],
+          "region": "cavity"
+        }
+      },
+      "cold": {
+        "condition": {
+          "T_K": 300.0,
+          "emissivity": 0.8,
+          "type": "wall"
+        },
+        "where": {
+          "face": [
+            "x+"
+          ],
+          "region": "cavity"
+        }
+      },
+      "hot": {
+        "condition": {
+          "T_K": 400.0,
+          "emissivity": 0.8,
+          "type": "wall"
+        },
+        "where": {
+          "face": [
+            "x-"
+          ],
+          "region": "cavity"
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "z-",
+            "z+"
+          ],
+          "region": "cavity"
+        }
+      },
+      "top": {
+        "condition": {
+          "T_K": null,
+          "emissivity": 0.5,
+          "type": "wall"
+        },
+        "where": {
+          "face": [
+            "y+"
+          ],
+          "region": "cavity"
+        }
+      }
+    },
+    "description": "2D square cavity of still air (gravity off), 20 mm x 20 mm: left wall 400 K, right wall 300 K (emissivity 0.8), top and bottom adiabatic (emissivity 0.5). Radiation through the transparent air. An adiabatic wall passes no net heat: it gives back by conduction what it absorbs by radiation. By symmetry top and bottom are alike. See README.md.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [],
+    "materials": {
+      "air": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 2e-05,
+        "note": "constant transport properties at about 60 degC film temperature",
+        "phase": "gas"
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "reradiating_walls",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "fvDOM",
+        "n_phi": null,
+        "n_theta": null,
+        "solver_freq": null
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "cavity": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.02,
+            0.02,
+            0.001
+          ]
+        ],
+        "cells": [
+          40,
+          40,
+          1
+        ],
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "fluid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-08,
+        "stop_when_settled": {
+          "Q_W": 1e-07,
+          "T_K": 0.0001
+        }
+      },
+      "iterations": 30000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "02eaa96011b3ee48de8a2e297202fabb28935b47d5edbe0a7574992b6739ba65",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.13.2"
+  }
+}

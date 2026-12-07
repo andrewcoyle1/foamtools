@@ -1,0 +1,12 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Q_<patch> outputs are positive INTO their region; on a fluid's walls wallHeatFlux
+# includes the radiative flux qr.
+T_interface_A: T_wall_a_to_gap
+T_interface_B: T_wall_b_to_gap
+T_mean_air: T_mean_gap
+Q_in: Q_hot
+Q_out: -Q_cold
+Q_into_air: Q_gap_to_wall_a
+# the radiative part: total into the air at A's face minus what the air conducts,
+# k_air A / L (T1 - T2) with k_air A / L = 2.83661971831e-4 W/K (a test checks it)
+Q_radiation: Q_gap_to_wall_a - 2.83661971831e-4 * (T_gap_to_wall_a - T_gap_to_wall_b)

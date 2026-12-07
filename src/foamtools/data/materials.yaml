@@ -1,0 +1,38 @@
+# Shared materials library. Configs can add materials or override these by name.
+# Values are typical handbook figures at room temperature. Check them against the
+# supplier's datasheet before relying on them for a project, and override in the
+# project's config where they differ.
+silicon:
+  phase: solid
+  k_W_per_mK: 150
+  rho_kg_per_m3: 2330
+  cp_J_per_kgK: 705
+copper:
+  phase: solid
+  k_W_per_mK: 390
+  rho_kg_per_m3: 8930
+  cp_J_per_kgK: 385
+al_6060:
+  phase: solid
+  k_W_per_mK: 200
+  rho_kg_per_m3: 2700
+  cp_J_per_kgK: 900
+  note: EN AW-6060 (AlMgSi0.5), T6/T66 extrusion
+al_6061_t6:
+  phase: solid
+  k_W_per_mK: 167
+  rho_kg_per_m3: 2700
+  cp_J_per_kgK: 896
+al_5052_h32:
+  phase: solid
+  k_W_per_mK: 138
+  rho_kg_per_m3: 2680
+  cp_J_per_kgK: 880
+air:
+  phase: gas
+  model: ideal_gas
+  molar_mass_kg_per_kmol: 28.96
+  mu_Pa_s: 2.0e-5
+  Pr: 0.71
+  cp_J_per_kgK: 1007
+  note: constant transport properties at about 60 degC film temperature

@@ -1,0 +1,4 @@
+# Meshed volumes come from checkMesh (V_<region>); Q_walls is positive INTO the regions.
+V_cube: V_cube
+V_air: V_air
+Q_out: -Q_walls

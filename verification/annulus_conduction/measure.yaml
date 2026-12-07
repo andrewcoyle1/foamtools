@@ -1,0 +1,4 @@
+# How each quantity in expected.yaml is measured. Q_<patch> is positive INTO the air.
+Q_in: Q_hot
+Q_out: -Q_cold
+T_mean_air: T_mean_air

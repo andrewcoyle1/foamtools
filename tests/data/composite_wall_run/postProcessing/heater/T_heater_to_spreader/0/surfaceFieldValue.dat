@@ -1,0 +1,9 @@
+# Region type : patch heater_to_spreader
+# Faces         : 1
+# Area          : 1.00000000e-04
+# Scale factor  : 1.00000000e+00
+# Time          	areaAverage(T)
+1               	3.23150000e+02
+2               	3.28269358e+02
+1999            	3.34138024e+02
+2000            	3.34138024e+02

@@ -1,0 +1,52 @@
+# Conduction in still air between concentric cylinders given as STL surfaces.
+# 2D: the domain is one background cell deep in z. Numbers must match analytic.py.
+foamtools: 1
+recipe: cht-steady
+name: annulus_conduction
+description: >
+  Hot inner and cold outer cylinder (STL surfaces), still air between, gravity off.
+  Exact conduction answer in analytic.py. Tests stl mode: snappyHexMesh on curved
+  surfaces, surface patches, 2D slab.
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [-0.03, -0.03, 0.0]
+    max_m: [0.03, 0.03, 0.0005]
+  surfaces:
+    inner: { stl: geometry/inner.stl }
+    outer: { stl: geometry/outer.stl }
+
+regions:
+  air:
+    type: fluid
+    material: air
+    point_inside_m: [0.018, 0.0001, 0.00025]
+
+boundaries:
+  hot:
+    where: { surface: inner }
+    condition: { type: fixed_temperature, T_K: 310.0 }
+  cold:
+    where: { surface: outer }
+    condition: { type: fixed_temperature, T_K: 300.0 }
+  box:
+    # Outside the outer cylinder, so snappyHexMesh removes these cells: no faces.
+    where: { domain: [x-, x+, y-, y+] }
+    condition: { type: adiabatic }
+  sides:
+    where: { domain: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  flow: laminar
+  radiation: { model: "off" }
+
+mesh:
+  background_cell_size_m: 0.0005
+
+run:
+  iterations: 4000
+  write_interval: 1000
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.002 }

@@ -1,0 +1,228 @@
+{
+  "config": {
+    "boundaries": {
+      "cold": {
+        "condition": {
+          "T_K": 300.0,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "face": [
+            "x+"
+          ],
+          "region": "wall_b"
+        }
+      },
+      "hot": {
+        "condition": {
+          "T_K": 400.0,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "face": [
+            "x-"
+          ],
+          "region": "wall_a"
+        }
+      },
+      "sides_a": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ],
+          "region": "wall_a"
+        }
+      },
+      "sides_b": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ],
+          "region": "wall_b"
+        }
+      },
+      "sides_gap": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ],
+          "region": "gap"
+        }
+      }
+    },
+    "description": "1D: wall A (outer face 400 K), a 10 mm still air gap, wall B (outer face 300 K). The gap faces exchange grey diffuse radiation (emissivities 0.8 and 0.6) through air that conducts but doesn't absorb. Exact solution in analytic.py.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [],
+    "materials": {
+      "air": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 2e-05,
+        "note": "constant transport properties at about 60 degC film temperature",
+        "phase": "gas"
+      },
+      "wall_mat": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 1.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "radiating_gap",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "fvDOM",
+        "n_phi": null,
+        "n_theta": null,
+        "solver_freq": null
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "gap": {
+        "box_m": [
+          [
+            0.005,
+            0.0,
+            0.0
+          ],
+          [
+            0.015,
+            0.01,
+            0.01
+          ]
+        ],
+        "cells": [
+          40,
+          1,
+          1
+        ],
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "fluid"
+      },
+      "wall_a": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.005,
+            0.01,
+            0.01
+          ]
+        ],
+        "cells": [
+          10,
+          1,
+          1
+        ],
+        "emissivity": 0.8,
+        "heat_sources": [],
+        "material": "wall_mat",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "solid"
+      },
+      "wall_b": {
+        "box_m": [
+          [
+            0.015,
+            0.0,
+            0.0
+          ],
+          [
+            0.02,
+            0.01,
+            0.01
+          ]
+        ],
+        "cells": [
+          10,
+          1,
+          1
+        ],
+        "emissivity": 0.6,
+        "heat_sources": [],
+        "material": "wall_mat",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-08,
+        "stop_when_settled": null
+      },
+      "iterations": 4000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "aa1e8a3380f1d9af959fdbb9ee1b6b1b4450b50ec0f0351dde7a1c07b7a5a737",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.13.1"
+  }
+}

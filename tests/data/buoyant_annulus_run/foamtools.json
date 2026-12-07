@@ -1,0 +1,169 @@
+{
+  "config": {
+    "boundaries": {
+      "box": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "x-",
+            "x+",
+            "y-",
+            "y+"
+          ]
+        }
+      },
+      "cold": {
+        "condition": {
+          "T_K": 299.17964276544,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "surface": [
+            "outer"
+          ]
+        }
+      },
+      "hot": {
+        "condition": {
+          "T_K": 300.82035723456,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "surface": [
+            "inner"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "z-",
+            "z+"
+          ]
+        }
+      }
+    },
+    "description": "Hot inner and cold outer cylinder (STL surfaces), air between, gravity on. Reference equivalent conductivity 1.993 (Kuehn & Goldstein; Yuan et al.). Tests buoyant flow along curved snapped walls.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.07,
+          0.07,
+          0.0008
+        ],
+        "min_m": [
+          -0.07,
+          -0.07,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {
+        "inner": {
+          "level": [
+            0,
+            0
+          ],
+          "stl": "geometry/inner.stl"
+        },
+        "outer": {
+          "level": [
+            0,
+            0
+          ],
+          "stl": "geometry/outer.stl"
+        }
+      }
+    },
+    "interfaces": [],
+    "materials": {
+      "air_kg": {
+        "Pr": 0.7,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 1.8e-05,
+        "note": "",
+        "phase": "gas"
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.0008,
+      "refinement_offset": 0
+    },
+    "name": "buoyant_annulus",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        -9.81,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off"
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "air": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air_kg",
+        "mesh": null,
+        "point_inside_m": [
+          0.0451,
+          0.0003,
+          0.0004
+        ],
+        "stl": null,
+        "type": "fluid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.005,
+        "residual": 1e-06,
+        "stop_when_settled": {
+          "Q_W": 1.1e-06,
+          "T_K": 0.001
+        }
+      },
+      "iterations": 5000,
+      "parallel": {
+        "processes": 4
+      },
+      "write_interval": 1000
+    }
+  },
+  "config_hash": "818ab77d4cbd3fe0990ebea309b64a8b3cef3008639e7496cb25bbb54678cc5a",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": "a2f4478ee9fa6dbfec4ef1307bb20a61fb196e6e",
+    "dirty": true
+  },
+  "inputs": {
+    "geometry/inner.stl": "45c8d3372a8cee20623f5a00c044af1d76b59ffc89d0ce3b4115ccbb204544d8",
+    "geometry/outer.stl": "63b0aa1eab5dd17191aceb349f968887b38ef4cd79e883c13e4368e1358437ae"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.6.0"
+  }
+}

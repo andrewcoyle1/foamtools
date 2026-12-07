@@ -1,0 +1,49 @@
+# Composite wall: 1D conduction, volumetric source, contact resistance.
+# Every number here must match Params in analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: composite_wall
+description: >
+  1D steady conduction through a heated slab and a spreader joined by a contact
+  resistance. Exact solution in analytic.py; see README.md.
+
+materials:
+  heater_si:   { phase: solid, k_W_per_mK: 150, rho_kg_per_m3: 2330, cp_J_per_kgK: 705 }
+  spreader_al: { phase: solid, k_W_per_mK: 167, rho_kg_per_m3: 2700, cp_J_per_kgK: 896 }
+
+geometry: { mode: blocks }
+
+regions:
+  heater:
+    type: solid
+    material: heater_si
+    box_m: [[0.00, 0.0, 0.0], [0.01, 0.01, 0.01]]
+    cells: [20, 1, 1]
+    heat_sources: [{ power_W: 5.0 }]
+  spreader:
+    type: solid
+    material: spreader_al
+    box_m: [[0.01, 0.0, 0.0], [0.03, 0.01, 0.01]]
+    cells: [40, 1, 1]
+
+interfaces:
+  - between: [heater, spreader]
+    contact: { R_m2K_per_W: 1.0e-4 }
+
+boundaries:
+  hot_end:
+    where: { region: heater, face: x- }
+    condition: { type: adiabatic }
+  cold_end:
+    where: { region: spreader, face: x+ }
+    condition: { type: fixed_temperature, T_K: 323.15 }
+  sides_heater:
+    where: { region: heater, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_spreader:
+    where: { region: spreader, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+run:
+  iterations: 2000
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }

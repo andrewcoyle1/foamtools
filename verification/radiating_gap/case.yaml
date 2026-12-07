@@ -1,0 +1,62 @@
+# Radiation and conduction across a still, transparent air gap (gravity off).
+# Every number here must match Params in analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: radiating_gap
+description: >
+  1D: wall A (outer face 400 K), a 10 mm still air gap, wall B (outer face 300 K).
+  The gap faces exchange grey diffuse radiation (emissivities 0.8 and 0.6) through
+  air that conducts but doesn't absorb. Exact solution in analytic.py.
+
+materials:
+  wall_mat: { phase: solid, k_W_per_mK: 1.0, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  # air: from the foamtools material library (mu 2.0e-5, Pr 0.71, cp 1007)
+
+geometry: { mode: blocks }
+
+regions:
+  wall_a:
+    type: solid
+    material: wall_mat
+    box_m: [[0.0, 0.0, 0.0], [0.005, 0.01, 0.01]]
+    cells: [10, 1, 1]
+    emissivity: 0.8
+  gap:
+    type: fluid
+    material: air
+    box_m: [[0.005, 0.0, 0.0], [0.015, 0.01, 0.01]]
+    cells: [40, 1, 1]
+  wall_b:
+    type: solid
+    material: wall_mat
+    box_m: [[0.015, 0.0, 0.0], [0.020, 0.01, 0.01]]
+    cells: [10, 1, 1]
+    emissivity: 0.6
+
+boundaries:
+  hot:
+    where: { region: wall_a, face: x- }
+    condition: { type: fixed_temperature, T_K: 400.0 }
+  cold:
+    where: { region: wall_b, face: x+ }
+    condition: { type: fixed_temperature, T_K: 300.0 }
+  sides_a:
+    where: { region: wall_a, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_gap:
+    where: { region: gap, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_b:
+    where: { region: wall_b, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: fvDOM }
+
+run:
+  iterations: 4000
+  write_interval: 500
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }

@@ -1,0 +1,9 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# m_<patch>: mass flow OUT through an open patch; H_<patch>: heat carried INTO the
+# region by the flow through it; Q_rad_<patch>: radiation INTO the region through it.
+m_dot: m_outlet
+Q_carried: -(H_inlet + H_outlet)
+# ratios to the exact net radiation out through the inlet, sigma (T_w^4 - T_a^4) b D
+# = 3.21853287210e-4 W (a test checks it against analytic.py)
+rad_inlet_ratio: -Q_rad_inlet / 3.21853287210e-4
+rad_outlet_ratio: -Q_rad_outlet / 3.21853287210e-4

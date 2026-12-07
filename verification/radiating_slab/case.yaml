@@ -1,0 +1,33 @@
+# Every number here must match Params in analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: radiating_slab
+description: >
+  1D slab: imposed heat flux on one face, convection plus grey-body radiation to ambient on the other. Exact solution in analytic.py.
+
+materials:
+  slab_al: { phase: solid, k_W_per_mK: 167, rho_kg_per_m3: 2700, cp_J_per_kgK: 896 }
+
+geometry: { mode: blocks }
+
+regions:
+  slab:
+    type: solid
+    material: slab_al
+    box_m: [[0.0, 0.0, 0.0], [0.02, 0.01, 0.01]]
+    cells: [40, 1, 1]
+
+boundaries:
+  heated:
+    where: { region: slab, face: x- }
+    condition: { type: heat_flux, q_W_per_m2: 5000 }
+  cooled:
+    where: { region: slab, face: x+ }
+    condition: { type: convective, h_W_per_m2K: 50, T_ambient_K: 323.15, emissivity: 0.9 }
+  sides:
+    where: { region: slab, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+run:
+  iterations: 2000
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }

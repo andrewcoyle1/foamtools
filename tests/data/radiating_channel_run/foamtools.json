@@ -1,0 +1,153 @@
+{
+  "config": {
+    "boundaries": {
+      "inlet": {
+        "condition": {
+          "type": "open"
+        },
+        "where": {
+          "face": [
+            "y-"
+          ],
+          "region": "channel"
+        }
+      },
+      "outlet": {
+        "condition": {
+          "type": "open"
+        },
+        "where": {
+          "face": [
+            "y+"
+          ],
+          "region": "channel"
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "z-",
+            "z+"
+          ],
+          "region": "channel"
+        }
+      },
+      "walls": {
+        "condition": {
+          "T_K": 310.0,
+          "emissivity": 1.0,
+          "type": "wall"
+        },
+        "where": {
+          "face": [
+            "x-",
+            "x+"
+          ],
+          "region": "channel"
+        }
+      }
+    },
+    "description": "2D vertical channel of air, 5 mm wide and 5 m tall, both walls at 310 K, open at the bottom and top to still air at 300 K. Long enough (El = 0.11) for the flow to be fully developed: the buoyancy-driven mass flow is then known exactly. Walls black; the inlet loses exactly sigma (T_w^4 - T_a^4) b D by radiation. See README.md.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [],
+    "materials": {
+      "air_benchmark": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 1.8e-05,
+        "note": "",
+        "phase": "gas"
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "radiating_channel",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        -9.81,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "fvDOM",
+        "n_phi": null,
+        "n_theta": null,
+        "solver_freq": null
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "channel": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.005,
+            5.0,
+            0.001
+          ]
+        ],
+        "cells": [
+          20,
+          2000,
+          1
+        ],
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air_benchmark",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "fluid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.005,
+        "residual": 1e-06,
+        "stop_when_settled": {
+          "Q_W": 3.2e-07,
+          "T_K": 0.0001
+        }
+      },
+      "iterations": 20000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "c1cc19af464c9b300c0b75ce792f56d2921708b69d251983db06268b0f952d83",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.13.1"
+  }
+}

@@ -1,0 +1,49 @@
+foamtools: 1
+recipe: cht-steady
+name: reradiating_walls_coarse
+description: >
+  reradiating_walls on a coarse mesh: a 2D square cavity of still air (gravity off),
+  200 mm x 200 mm in 10 x 10 cells, left wall 400 K, right wall 300 K (emissivity 0.8),
+  top and bottom adiabatic (emissivity 0.9). Radiation through the transparent air.
+  Coarse cells beside a radiating adiabatic wall make the lagged radiation coupling
+  unstable unless damped. See README.md.
+
+geometry: { mode: blocks }
+
+regions:
+  cavity:
+    type: fluid
+    material: air
+    box_m: [[0.0, 0.0, 0.0], [0.2, 0.2, 0.001]]
+    cells: [10, 10, 1]
+
+boundaries:
+  hot:
+    where: { region: cavity, face: x- }
+    condition: { type: wall, T_K: 400.0, emissivity: 0.8 }
+  cold:
+    where: { region: cavity, face: x+ }
+    condition: { type: wall, T_K: 300.0, emissivity: 0.8 }
+  bottom:
+    where: { region: cavity, face: y- }
+    condition: { type: wall, emissivity: 0.9 }
+  top:
+    where: { region: cavity, face: y+ }
+    condition: { type: wall, emissivity: 0.9 }
+  sides:
+    where: { region: cavity, face: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: fvDOM }
+
+run:
+  iterations: 30000
+  write_interval: 500
+  convergence:
+    residual: 1.0e-8
+    energy_balance_rel: 0.001
+    stop_when_settled: { T_K: 1.0e-4, Q_W: 1.0e-7 }

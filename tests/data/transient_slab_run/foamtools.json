@@ -1,0 +1,137 @@
+{
+  "config": {
+    "boundaries": {
+      "cold_end": {
+        "condition": {
+          "T_K": 323.15,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "face": [
+            "x+"
+          ],
+          "region": "slab"
+        }
+      },
+      "hot_end": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "face": [
+            "x-"
+          ],
+          "region": "slab"
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ],
+          "region": "slab"
+        }
+      }
+    },
+    "description": "1D transient conduction in a slab starting at the cold-face temperature, heated by a uniform source from t = 0, adiabatic at x = 0. Exact series solution in analytic.py; outputs are means over 20-200 s. See README.md.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [],
+    "materials": {
+      "slab_test": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 1.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "transient_slab",
+    "physics": {
+      "ambient": null,
+      "flow": null,
+      "gravity_m_per_s2": null,
+      "radiation": null
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "slab": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.02,
+            0.01,
+            0.01
+          ]
+        ],
+        "cells": [
+          100,
+          1,
+          1
+        ],
+        "emissivity": null,
+        "heat_sources": [
+          {
+            "power_W": 0.2
+          }
+        ],
+        "material": "slab_test",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-08,
+        "stop_when_settled": null
+      },
+      "iterations": null,
+      "parallel": null,
+      "transient": {
+        "average_from_s": 20.0,
+        "end_time_s": 200.0,
+        "initial_time_step_s": 0.001,
+        "max_co": 0.6,
+        "max_di": 10.0,
+        "start_from": null,
+        "write_interval_s": 50.0
+      },
+      "write_interval": null
+    }
+  },
+  "config_hash": "259859504a944b2575c9f9f7577fbe91a57696844348a71b22ed3c386745a899",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionFoam",
+    "version": "0.11.0"
+  }
+}

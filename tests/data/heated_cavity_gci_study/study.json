@@ -1,0 +1,22 @@
+{
+  "cases": {
+    "0": "heated_cavity_gci_m0",
+    "1": "heated_cavity_gci_m1",
+    "2": "heated_cavity_gci_m2"
+  },
+  "config": "verification/heated_cavity_gci/case.yaml",
+  "config_hash": "eb079981b9ad1780015392852cde17cb787ef9057836e01e5a6b40bbfff98ba4",
+  "created": "2026-12-07T09:38:00+00:00",
+  "foamtools_version": "0.1.0",
+  "kind": "mesh",
+  "offsets": [
+    0,
+    1,
+    2
+  ],
+  "ratio": 1.5,
+  "recipe": {
+    "name": "cht-steady",
+    "version": "0.8.0"
+  }
+}

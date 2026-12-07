@@ -1,0 +1,57 @@
+# Buoyant flow up a heated vertical channel open at both ends (fully developed limit).
+# Numbers here must match analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: buoyant_channel
+description: >
+  2D vertical channel of air, 5 mm wide and 5 m tall, both walls at 310 K, open at the
+  bottom and top to still air at 300 K. Long enough (El = 0.11) for the flow to be
+  fully developed: the buoyancy-driven mass flow is then known exactly.
+
+materials:
+  air_benchmark:
+    phase: gas
+    model: ideal_gas
+    molar_mass_kg_per_kmol: 28.96
+    mu_Pa_s: 1.8e-05
+    Pr: 0.71
+    cp_J_per_kgK: 1007.0
+
+geometry: { mode: blocks }
+
+regions:
+  channel:
+    type: fluid
+    material: air_benchmark
+    box_m: [[0.0, 0.0, 0.0], [0.005, 5.0, 0.001]]
+    cells: [20, 2000, 1]
+
+boundaries:
+  walls:
+    where: { region: channel, face: [x-, x+] }
+    condition: { type: wall, T_K: 310.0 }
+  inlet:
+    where: { region: channel, face: y- }
+    condition: { type: open }
+  outlet:
+    where: { region: channel, face: y+ }
+    condition: { type: open }
+  sides:
+    where: { region: channel, face: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, -9.81, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: "off" }
+
+run:
+  iterations: 20000
+  write_interval: 500
+  convergence:
+    residual: 1.0e-6
+    energy_balance_rel: 0.005
+    # Stop once settled: a tenth of each tolerance over one write interval, the
+    # drift verify allows (Q tolerance 2.41e-5 W).
+    stop_when_settled: { T_K: 1.0e-4, Q_W: 2.4e-6 }

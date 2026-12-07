@@ -1,0 +1,22 @@
+{
+  "cases": {
+    "0": "annulus_conduction_gci_m0",
+    "1": "annulus_conduction_gci_m1",
+    "2": "annulus_conduction_gci_m2"
+  },
+  "config": "verification/annulus_conduction_gci/case.yaml",
+  "config_hash": "8257386fdc1a705533a4cdcdb019f0f637d9bc9f8fb297199345adf1ff4f17e6",
+  "created": "2026-12-07T09:38:01+00:00",
+  "foamtools_version": "0.1.0",
+  "kind": "mesh",
+  "offsets": [
+    0,
+    1,
+    2
+  ],
+  "ratio": 1.5,
+  "recipe": {
+    "name": "cht-steady",
+    "version": "0.8.0"
+  }
+}

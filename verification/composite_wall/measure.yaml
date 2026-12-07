@@ -1,0 +1,13 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Output names come from the cht-steady recipe (see its README). Q_<patch> outputs
+# are positive INTO their region.
+T_adiabatic_face: T_hot_end
+T_A_interface: T_heater_to_spreader
+T_B_interface: T_spreader_to_heater
+T_cold_face: T_cold_end
+T_mean_A: T_mean_heater
+T_mean_B: T_mean_spreader
+contact_jump: T_heater_to_spreader - T_spreader_to_heater
+# Heat generated in the heater = heat leaving it through all its walls.
+Q_source: -(Q_hot_end + Q_heater_to_spreader)
+Q_cold_face: -Q_cold_end

@@ -1,0 +1,7 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Q_<patch> outputs are positive INTO the region.
+T_heated_face: T_heated
+T_cooled_face: T_cooled
+T_mean: T_mean_slab
+Q_in: Q_heated
+Q_out: -Q_cooled

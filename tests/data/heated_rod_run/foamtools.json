@@ -1,0 +1,165 @@
+{
+  "config": {
+    "boundaries": {
+      "box": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "x-",
+            "x+",
+            "y-",
+            "y+"
+          ]
+        }
+      },
+      "cold": {
+        "condition": {
+          "T_K": 300.0,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "surface": [
+            "outer"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "z-",
+            "z+"
+          ]
+        }
+      }
+    },
+    "description": "Solid rod with uniform heat generation, still air, cold outer cylinder, gravity off. Exact conduction answer in analytic.py. Tests STL solid regions.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.03,
+          0.03,
+          0.0005
+        ],
+        "min_m": [
+          -0.03,
+          -0.03,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {
+        "outer": {
+          "level": [
+            0,
+            0
+          ],
+          "stl": "geometry/outer.stl"
+        }
+      }
+    },
+    "interfaces": [],
+    "materials": {
+      "air": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 2e-05,
+        "note": "constant transport properties at about 60 degC film temperature",
+        "phase": "gas"
+      },
+      "rod_mat": {
+        "axes": "global",
+        "cp_J_per_kgK": 1500.0,
+        "k_W_per_mK": 0.1,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1200.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.0005,
+      "refinement_offset": 0
+    },
+    "name": "heated_rod",
+    "physics": {
+      "ambient": null,
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off"
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "air": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air",
+        "mesh": null,
+        "point_inside_m": [
+          0.018,
+          0.0001,
+          0.00025
+        ],
+        "stl": null,
+        "type": "fluid"
+      },
+      "rod": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [
+          {
+            "power_W": 0.001
+          }
+        ],
+        "material": "rod_mat",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": "geometry/rod.stl",
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.002,
+        "residual": 1e-08
+      },
+      "iterations": 8000,
+      "parallel": null,
+      "write_interval": 2000
+    }
+  },
+  "config_hash": "c93d457810f6241c47cc5056da52a5b6de3c051b3afe4239a096c29824d8b423",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": "db8fd0c8673f9832d63198ded9e0290e166e24ac",
+    "dirty": true
+  },
+  "inputs": {
+    "geometry/outer.stl": "ab31a615498e7f64978d2c24f654fde275afa32524ed02b5162bc4c1007a1ea7",
+    "geometry/rod.stl": "7295bfe47000486f20a973cf82ad0da228bea55965bbeae72ef142638d4bb482"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.4.0"
+  }
+}

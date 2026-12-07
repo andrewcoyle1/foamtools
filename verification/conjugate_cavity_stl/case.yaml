@@ -1,0 +1,63 @@
+# The conjugate cavity (Kaminski & Prakash 1986, Ra = 7e4, Kr = 1) in stl mode: the
+# wall is an STL solid. Values copied from verification/conjugate_cavity/case.yaml;
+# a test checks they match.
+foamtools: 1
+recipe: cht-steady
+name: conjugate_cavity_stl
+description: >
+  conjugate_cavity with the thick wall as an STL box meshed by snappyHexMesh. Tests a
+  solid touching domain faces in stl mode and buoyant flow in stl mode. Reference Nu 2.08.
+
+materials:
+  air_kp:
+    phase: gas
+    model: ideal_gas
+    molar_mass_kg_per_kmol: 28.96
+    mu_Pa_s: 1.8e-05
+    Pr: 0.7
+    cp_J_per_kgK: 1007.0
+  wall_kp: { phase: solid, k_W_per_mK: 0.025894285714285717, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [0.0, 0.0, 0.0]
+    max_m: [0.06, 0.05, 0.000625]
+
+regions:
+  wall:
+    type: solid
+    material: wall_kp
+    stl: geometry/wall.stl
+  cavity:
+    type: fluid
+    material: air_kp
+    point_inside_m: [0.035, 0.025, 0.0003125]
+
+boundaries:
+  hot:
+    where: { domain: x- }           # touches only the wall
+    condition: { type: fixed_temperature, T_K: 302.940160328663 }
+  cold:
+    where: { domain: x+ }           # touches only the air
+    condition: { type: fixed_temperature, T_K: 297.059839671337 }
+  ends:
+    where: { domain: [y-, y+] }     # wall and air
+    condition: { type: adiabatic }
+  sides:
+    where: { domain: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, -9.81, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: "off" }
+
+mesh:
+  background_cell_size_m: 0.000625
+
+run:
+  iterations: 8000
+  write_interval: 500
+  convergence: { residual: 1.0e-6, energy_balance_rel: 0.005 }

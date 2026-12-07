@@ -1,0 +1,55 @@
+# Coarsest mesh of the annulus-conduction mesh study. Build all three with
+#   foamtools study mesh verification/annulus_conduction_gci/case.yaml --ratio 1.5
+# Numbers must match analytic.py (a test checks).
+foamtools: 1
+recipe: cht-steady
+name: annulus_conduction_gci
+description: >
+  annulus_conduction on a coarser base mesh (1.0 mm background) for a grid-convergence
+  study: ratio 1.5, offsets 0 1 2. Exact heat flow in analytic.py.
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [-0.03, -0.03, 0.0]
+    max_m: [0.03, 0.03, 0.001]
+  surfaces:
+    inner: { stl: geometry/inner.stl }
+    outer: { stl: geometry/outer.stl }
+
+regions:
+  air:
+    type: fluid
+    material: air
+    # off the background cell faces at 1.0, 0.667 and 0.444 mm
+    point_inside_m: [0.0182, 0.0003, 0.0005]
+
+boundaries:
+  hot:
+    where: { surface: inner }
+    condition: { type: fixed_temperature, T_K: 310.0 }
+  cold:
+    where: { surface: outer }
+    condition: { type: fixed_temperature, T_K: 300.0 }
+  box:
+    where: { domain: [x-, x+, y-, y+] }
+    condition: { type: adiabatic }
+  sides:
+    where: { domain: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  flow: laminar
+  radiation: { model: "off" }
+
+mesh:
+  background_cell_size_m: 0.001
+  refinement_ratio: 1.5
+
+run:
+  # Tighter than the parent (4000 its, residual 1e-8): iteration error must be ten
+  # times below the mesh-to-mesh differences on the finest mesh (135 x 135 background).
+  iterations: 8000
+  write_interval: 1000
+  convergence: { residual: 1.0e-10, energy_balance_rel: 0.002 }

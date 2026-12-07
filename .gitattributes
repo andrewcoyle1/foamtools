@@ -1,0 +1,4 @@
+# Keep LF everywhere: scripts and case files go to the Mac, where CRLF breaks bash.
+* text=auto eol=lf
+*.png binary
+*.stl -text

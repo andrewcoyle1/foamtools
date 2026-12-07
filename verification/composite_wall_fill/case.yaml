@@ -1,0 +1,54 @@
+# A solid region with no STL (the space two STL bodies and the domain enclose),
+# between two STL solids. 1D: one background cell across in y and z. Values must
+# match analytic.py (a test checks that).
+foamtools: 1
+recipe: cht-steady
+name: composite_wall_fill
+description: >
+  Heater and spreader STL boxes with a 2 mm gap between them; the gap is a solid
+  region given only by a point inside it. Exact 1D solution in analytic.py.
+
+materials:
+  heater_si:   { phase: solid, k_W_per_mK: 150, rho_kg_per_m3: 2330, cp_J_per_kgK: 705 }
+  filler:      { phase: solid, k_W_per_mK: 5, rho_kg_per_m3: 2000, cp_J_per_kgK: 1000 }
+  spreader_al: { phase: solid, k_W_per_mK: 167, rho_kg_per_m3: 2700, cp_J_per_kgK: 896 }
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [0.0, 0.0, 0.0]
+    max_m: [0.03, 0.0005, 0.0005]
+
+regions:
+  heater:
+    type: solid
+    material: heater_si
+    stl: geometry/heater.stl
+    heat_sources: [{ power_W: 0.0125 }]
+  gap:
+    type: solid
+    material: filler
+    point_inside_m: [0.01125, 0.00025, 0.00025]
+  spreader:
+    type: solid
+    material: spreader_al
+    stl: geometry/spreader.stl
+
+boundaries:
+  hot_end:
+    where: { domain: x- }
+    condition: { type: adiabatic }
+  cold_end:
+    where: { domain: x+ }
+    condition: { type: fixed_temperature, T_K: 323.15 }
+  sides:
+    where: { domain: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+mesh:
+  background_cell_size_m: 0.0005
+
+run:
+  iterations: 3000
+  write_interval: 500
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }

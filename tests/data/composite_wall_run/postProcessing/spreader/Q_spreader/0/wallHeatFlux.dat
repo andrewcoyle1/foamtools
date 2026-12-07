@@ -1,0 +1,6 @@
+# Wall heat-flux
+# Time          	patch           	min             	max             	integral        
+2000            	cold_end	-4.99999997e+04	-4.99999997e+04	-4.99999997e+00
+2000            	spreader_to_heater	5.00000000e+04	5.00000000e+04	5.00000000e+00
+2000            	cold_end	-4.99999997e+04	-4.99999997e+04	-4.99999997e+00
+2000            	spreader_to_heater	5.00000000e+04	5.00000000e+04	5.00000000e+00

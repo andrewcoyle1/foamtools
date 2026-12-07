@@ -1,0 +1,97 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2412                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : v2412 OPENFOAM=2412 version=v2412
+Arch   : "LSB;label=32;scalar=64"
+Exec   : checkMesh -region air
+Date   : Dec 07 2026
+Time   : 09:38:02
+Host   : Andrew-PC
+PID    : 522
+I/O    : uncollated
+Case   : /home/andrew/runs/v080/annulus_conduction_gci_mesh/annulus_conduction_gci_m0
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+Check mesh...
+
+Time = 0
+
+Mesh stats air
+    points:           3744
+    internal points:  0
+    faces:            7308
+    internal faces:   3480
+    cells:            1812
+    faces per cell:   5.9536424
+    boundary patches: 3
+    point zones:      1
+    face zones:       0
+    cell zones:       0
+
+Overall number of cells of each type:
+    hexahedra:     1728
+    prisms:        84
+    wedges:        0
+    pyramids:      0
+    tet wedges:    0
+    tetrahedra:    0
+    polyhedra:     0
+
+Checking topology...
+    Boundary definition OK.
+    Cell to face addressing OK.
+    Point usage OK.
+    Upper triangular ordering OK.
+    Face vertices OK.
+    Number of regions: 1 (OK).
+
+Checking patch topology for multiply connected surfaces...
+    Patch               Faces    Points     Surface topology
+    sides               3624     3744     ok (non-closed singly connected)  
+    hot                 60       120      ok (non-closed singly connected)  
+    cold                144      288      ok (non-closed singly connected)  
+    ".*"                3828     3744     ok (closed singly connected)      
+
+
+Checking faceZone topology for multiply connected surfaces...
+    No faceZones found.
+
+Checking basic cellZone addressing...
+    No cellZones found.
+
+Checking basic pointZone addressing...
+    PointZone           Points  BoundingBox
+    frozenPoints        0       (1e+150 1e+150 1e+150) (-1e+150 -1e+150 -1e+150)
+
+Checking geometry...
+    Overall domain bounding box (-0.026000001 -0.026000001 0) (0.026000001 0.026000001 0.001)
+    Mesh has 2 geometric (non-empty/wedge) directions (1 1 0)
+    Mesh has 2 solution (non-empty) directions (1 1 0)
+    All edges aligned with or perpendicular to non-empty directions.
+    Boundary openness (6.6088053e-19 -3.3044026e-19 -6.0387399e-16) OK.
+    Max cell openness = 2.2607141e-16 OK.
+    Max aspect ratio = 1.849995 OK.
+    Minimum face area = 3.4734327e-07. Maximum face area = 1.4457631e-06.  Face area magnitudes OK.
+    Min volume = 3.4734327e-10. Max volume = 1.1478049e-09.  Total volume = 1.8094365e-06.  Cell volumes OK.
+    Mesh non-orthogonality Max: 26.640619 average: 4.0891644
+    Non-orthogonality check OK.
+    Face pyramids OK.
+    Max skewness = 0.7927113 OK.
+    Coupled point location match (average 0) OK.
+
+Mesh OK.
+
+End
+

@@ -1,0 +1,185 @@
+{
+  "config": {
+    "boundaries": {
+      "cold_end": {
+        "condition": {
+          "T_K": 323.15,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "face": [
+            "x+"
+          ],
+          "region": "spreader"
+        }
+      },
+      "hot_end": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "face": [
+            "x-"
+          ],
+          "region": "heater"
+        }
+      },
+      "sides_heater": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ],
+          "region": "heater"
+        }
+      },
+      "sides_spreader": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ],
+          "region": "spreader"
+        }
+      }
+    },
+    "description": "1D steady conduction through a heated slab and a spreader joined by a contact resistance. Exact solution in analytic.py; see README.md.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [
+      {
+        "between": [
+          "heater",
+          "spreader"
+        ],
+        "contact": {
+          "R_m2K_per_W": 0.0001,
+          "k_W_per_mK": null,
+          "thickness_m": null
+        }
+      }
+    ],
+    "materials": {
+      "heater_si": {
+        "axes": "global",
+        "cp_J_per_kgK": 705.0,
+        "k_W_per_mK": 150.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2330.0
+      },
+      "spreader_al": {
+        "axes": "global",
+        "cp_J_per_kgK": 896.0,
+        "k_W_per_mK": 167.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2700.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "refinement_offset": 0
+    },
+    "name": "composite_wall",
+    "physics": {
+      "ambient": null,
+      "flow": null,
+      "gravity_m_per_s2": null,
+      "radiation": null
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "heater": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.01,
+            0.01,
+            0.01
+          ]
+        ],
+        "cells": [
+          20,
+          1,
+          1
+        ],
+        "emissivity": null,
+        "heat_sources": [
+          {
+            "power_W": 5.0
+          }
+        ],
+        "material": "heater_si",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "solid"
+      },
+      "spreader": {
+        "box_m": [
+          [
+            0.01,
+            0.0,
+            0.0
+          ],
+          [
+            0.03,
+            0.01,
+            0.01
+          ]
+        ],
+        "cells": [
+          40,
+          1,
+          1
+        ],
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "spreader_al",
+        "mesh": null,
+        "point_inside_m": null,
+        "stl": null,
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-08
+      },
+      "iterations": 2000,
+      "parallel": null,
+      "write_interval": null
+    }
+  },
+  "config_hash": "9574ab9bc1a4403434f37667a222cb665d0a961a545b172673de01c766bb7fd9",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.1.0"
+  }
+}

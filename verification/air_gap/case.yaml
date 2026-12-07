@@ -1,0 +1,65 @@
+# Conduction across a still air gap between two walls (gravity off).
+# Every number here must match Params in analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: air_gap
+description: >
+  1D: wall A (outer face fixed), a still air gap, wall B (outer face convective).
+  Tests solid-to-air and air-to-solid coupling. Exact solution in analytic.py.
+
+materials:
+  wall_a_mat: { phase: solid, k_W_per_mK: 0.02, rho_kg_per_m3: 50, cp_J_per_kgK: 1300 }
+  wall_b_mat: { phase: solid, k_W_per_mK: 0.05, rho_kg_per_m3: 120, cp_J_per_kgK: 1300 }
+  # air: from the foamtools material library (mu 2.0e-5, Pr 0.71, cp 1007)
+
+geometry: { mode: blocks }
+
+regions:
+  wall_a:
+    type: solid
+    material: wall_a_mat
+    box_m: [[0.0, 0.0, 0.0], [0.004, 0.01, 0.01]]
+    cells: [8, 1, 1]
+  gap:
+    type: fluid
+    material: air
+    box_m: [[0.004, 0.0, 0.0], [0.014, 0.01, 0.01]]
+    cells: [40, 1, 1]
+  wall_b:
+    type: solid
+    material: wall_b_mat
+    box_m: [[0.014, 0.0, 0.0], [0.020, 0.01, 0.01]]
+    cells: [12, 1, 1]
+
+boundaries:
+  hot:
+    where: { region: wall_a, face: x- }
+    condition: { type: fixed_temperature, T_K: 340.0 }
+  cooled:
+    where: { region: wall_b, face: x+ }
+    condition: { type: convective, h_W_per_m2K: 20.0, T_ambient_K: 300.0 }
+  sides_a:
+    where: { region: wall_a, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_gap:
+    where: { region: gap, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_b:
+    where: { region: wall_b, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  flow: laminar
+  radiation: { model: "off" }
+
+run:
+  iterations: 12000
+  write_interval: 1000
+  convergence:
+    residual: 1.0e-8
+    energy_balance_rel: 0.001
+    # Stop once settled: a tenth of each tolerance over one write interval, the drift
+    # verify allows. This case creeps (still air conducts slowly), so it tests that
+    # settling doesn't stop a run that is still moving.
+    stop_when_settled: { T_K: 1.0e-3, Q_W: 5.0e-7 }

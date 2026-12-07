@@ -1,0 +1,145 @@
+{
+  "config": {
+    "boundaries": {
+      "walls": {
+        "condition": {
+          "T_K": 300.0,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "x-",
+            "x+",
+            "y-",
+            "y+",
+            "z-",
+            "z+"
+          ]
+        }
+      }
+    },
+    "description": "20 mm cube generating 0.1 W, offset so its faces cut the background cells, in still air inside a cold 60 mm box, gravity off. Checks meshed volumes (edge capture) and that the heat out equals the heat in.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "min_m": [
+          -0.03,
+          -0.03,
+          -0.03
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {}
+    },
+    "interfaces": [],
+    "materials": {
+      "air": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 2e-05,
+        "note": "constant transport properties at about 60 degC film temperature",
+        "phase": "gas"
+      },
+      "cube_mat": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 1.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2000.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.002,
+      "refinement_offset": 0
+    },
+    "name": "heated_cube",
+    "physics": {
+      "ambient": null,
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off"
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "air": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air",
+        "mesh": null,
+        "point_inside_m": [
+          0.0251,
+          0.0252,
+          0.0253
+        ],
+        "stl": null,
+        "type": "fluid"
+      },
+      "cube": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [
+          {
+            "power_W": 0.1
+          }
+        ],
+        "material": "cube_mat",
+        "mesh": {
+          "level": [
+            1,
+            1
+          ]
+        },
+        "point_inside_m": null,
+        "stl": "geometry/cube.stl",
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.005,
+        "residual": 1e-08,
+        "stop_when_settled": null
+      },
+      "iterations": 3000,
+      "parallel": {
+        "processes": 4
+      },
+      "write_interval": 750
+    }
+  },
+  "config_hash": "e4e31b5512ce67b6a2f76776180e96e8fcfc145953c92eec56cecf33a25a14c3",
+  "foamtools_version": "0.1.0",
+  "git": {
+    "commit": "a2f4478ee9fa6dbfec4ef1307bb20a61fb196e6e",
+    "dirty": true
+  },
+  "inputs": {
+    "geometry/cube.stl": "f1643a0f2e815e14d486acf2a4dbb17582205c8fa35d6a2e4046d453044f3d0a"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.6.0"
+  }
+}
