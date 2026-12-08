@@ -17,7 +17,9 @@ NeedFaceFacetMap, ImprovedQuality, MatchType (swTesselationMatchFacetTopology 0:
 "matching facet vertices across a common edge"), CurveChordTolerance,
 SurfacePlaneTolerance, Tessellate, GetFaceFacets(face), GetFacetFins(facet),
 GetFinVertices(fin), GetVertexPoint(vertex). The API works in metres whatever the
-document's units.
+document's units. Configurations, checked in the installed type library (SOLIDWORKS
+2026): IModelDoc2.GetConfigurationNames(), ShowConfiguration2(Name) -> bool,
+GetActiveConfiguration() -> IConfiguration (.Name).
 
 Not documented: whether a body from GetBodies3 is in its component's or the assembly's
 space. Each body is copied and moved by its component's Transform2, as the API's
@@ -60,8 +62,13 @@ def _call(obj, name, *args):
     """A COM method with late binding: pywin32 may already have fetched a no-argument
     method's value as if it were a property."""
     attr = getattr(obj, name)
-    if args or callable(attr):
+    if args:
         return attr(*args)
+    # A COM object (it has _oleobj_) is the method's result already, e.g. the
+    # IConfiguration from GetActiveConfiguration: calling it would invoke its default
+    # member ("Member not found").
+    if callable(attr) and getattr(attr, "_oleobj_", None) is None:
+        return attr()
     return attr
 
 
@@ -103,6 +110,17 @@ def _base_name(component_name: str) -> str:
     return re.sub(r"-\d+$", "", leaf)
 
 
+def _body_name(name: str) -> str:
+    """'<ssd_bodies>-<ssd_block[1]>' -> 'ssd_block', 'heatsink_lid[1]' -> 'heatsink_lid':
+    a body's own name, as a real part listed them (SOLIDWORKS 2026, 8 Dec 2026: bodies
+    in a body folder come as <folder>-<body>, inserted bodies with a [n] count). The
+    manifest keeps SOLIDWORKS' name as `body`."""
+    m = re.fullmatch(r"<[^<>]*>-<(.+)>", name)
+    if m:
+        name = m.group(1)
+    return re.sub(r"\[\d+\]$", "", name).strip() or name
+
+
 def _bodies3(comp):
     """IComponent2.GetBodies3(swSolidBody, out BodiesInfo): early binding returns
     (bodies, info); late binding needs a by-reference VARIANT for the out argument."""
@@ -128,7 +146,7 @@ def bodies(doc):
             if not body.Visible:
                 skipped.append(f"{name} (hidden)")
                 continue
-            found.append((body, None, "", name))
+            found.append((body, None, "", _body_name(name)))
         return found, skipped, title
     if kind != DOC_ASSEMBLY:
         raise RecipeError("the active SOLIDWORKS document isn't a part or an assembly")
@@ -154,7 +172,7 @@ def bodies(doc):
                 visible.append(body)
         part = _base_name(cname)
         for body in visible:
-            name = part if len(visible) == 1 else f"{part} {body.Name}"
+            name = part if len(visible) == 1 else f"{part} {_body_name(body.Name)}"
             found.append((body, comp.Transform2, cname, name))
     return found, skipped, title
 
@@ -225,28 +243,77 @@ def _read_body(body, xform, name: str, tol_m: float | None):
     return work, placement, tris, props
 
 
+def _active_configuration(doc) -> str:
+    conf = _call(doc, "GetActiveConfiguration")
+    return str(conf.Name) if conf is not None else ""
+
+
+def _show_configuration(doc, name: str) -> None:
+    """IModelDoc2.ShowConfiguration2(name): make it the active configuration."""
+    names = [str(n) for n in (_call(doc, "GetConfigurationNames") or ())]
+    if name not in names:
+        raise RecipeError(
+            f"--configuration {name}: {_call(doc, 'GetTitle')} has no such configuration "
+            f"(it has: {', '.join(names)})"
+        )
+    if not _call(doc, "ShowConfiguration2", name):
+        raise RecipeError(f"SOLIDWORKS couldn't show configuration '{name}'")
+
+
 def export(
     out,
     *,
     app=None,
     only: tuple[str, ...] = (),
     tolerance_mm: float | None = None,
+    configuration: str | None = None,
     progress=None,
 ):
-    """Mesh and check every visible solid body (or those whose names match ``only``),
-    then write them and the manifest to ``out``. Returns the Export."""
+    """Mesh and check every visible solid body (or those whose names match ``only``) of
+    the active configuration, or of ``configuration`` (shown for the export, then the
+    one that was active is shown again), then write them and the manifest to ``out``.
+    Returns the Export."""
     app = app if app is not None else connect()
     try:
         doc = app.ActiveDoc
         if doc is None:
             raise RecipeError("SOLIDWORKS has no document open: open the part or assembly")
+        active = _active_configuration(doc)
+        switch = configuration is not None and configuration != active
+        if switch:
+            _show_configuration(doc, configuration)
+    except RecipeError:
+        raise
+    except Exception as exc:  # noqa: BLE001  (a COM error: SOLIDWORKS closed or busy)
+        raise RecipeError(f"SOLIDWORKS failed while reading the open document ({exc})") from None
+    done = False
+    try:
+        exp = _export(app, doc, out, only, tolerance_mm, configuration or active, progress)
+        done = True
+        return exp
+    finally:
+        if switch:
+            why = ""
+            try:
+                ok = _call(doc, "ShowConfiguration2", active)
+            except Exception as exc:  # noqa: BLE001
+                ok, why = False, f" ({exc})"
+            if not ok and done:  # an earlier error is the one to report
+                raise RecipeError(
+                    f"exported to {out}, but SOLIDWORKS still shows configuration "
+                    f"'{configuration}': it couldn't show '{active}' again{why}"
+                )
+
+
+def _export(app, doc, out, only, tolerance_mm, configuration, progress):
+    try:
         found, skipped, title = bodies(doc)
     except RecipeError:
         raise
     except Exception as exc:  # noqa: BLE001  (a COM error: SOLIDWORKS closed or busy)
         raise RecipeError(f"SOLIDWORKS failed while listing the bodies ({exc})") from None
     exp = Export(source="solidworks", document=str(title), tolerance_mm=tolerance_mm,
-                 skipped=list(skipped))  # fmt: skip
+                 configuration=configuration or None, skipped=list(skipped))  # fmt: skip
     names = [exp.name_for(name, owner) for _, _, owner, name in found]
     unmatched = [o for o in only if not any(fnmatchcase(n, o) for n in names)]
     if unmatched:

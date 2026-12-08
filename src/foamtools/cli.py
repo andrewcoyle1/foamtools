@@ -621,6 +621,13 @@ def geometry_solidworks(
         float | None,
         typer.Option(help="facet tolerance in mm (default: SOLIDWORKS' improved quality)"),
     ] = None,
+    configuration: Annotated[
+        str | None,
+        typer.Option(
+            help="export this configuration (default: the active one); the active "
+            "one is shown again afterwards"
+        ),
+    ] = None,
 ) -> None:
     """Export the part or assembly open in SOLIDWORKS: one STL per visible solid body,
     in metres and the assembly's coordinates; then run geometry import on OUT. Needs
@@ -631,11 +638,13 @@ def geometry_solidworks(
         typer.echo(f"  [{k}/{n}] {name}", err=True)
 
     try:
-        exp = export(out, only=tuple(only or ()), tolerance_mm=tolerance_mm, progress=progress)
+        exp = export(out, only=tuple(only or ()), tolerance_mm=tolerance_mm,
+                     configuration=configuration, progress=progress)  # fmt: skip
     except (RecipeError, OSError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
-    typer.echo(f"Exported {len(exp.bodies)} bodies of {exp.document} to {out}")
+    conf = f" ({exp.configuration})" if exp.configuration else ""
+    typer.echo(f"Exported {len(exp.bodies)} bodies of {exp.document}{conf} to {out}")
     for b in exp.bodies:
         typer.echo(f"  {b['file']:40s} {b['triangles']:7d} triangles  {b['placement']}")
     if exp.skipped:

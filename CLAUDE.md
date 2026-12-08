@@ -194,7 +194,7 @@ python tests/build_fingerprints.py --write    # after bumping a recipe version
 foamtools push|run|watch|status|pull|stop <case or study> [--host H]   # layer 0
 foamtools setup [--host H]                     # after foam-remote.sh changes
 foamtools cat <case|config.yaml|hosts|materials> [file] [--remote] [-n N] [--files]
-foamtools geometry solidworks <empty dir> [--only 'lid*']   # SOLIDWORKS open, pywin32
+foamtools geometry solidworks <empty dir> [--only 'lid*'] [--configuration NAME]   # SOLIDWORKS open, pywin32
 foamtools                                      # interactive prompt: /help, Tab, history
 ```
 
@@ -234,6 +234,15 @@ Verification reference values are generated, never typed: in
   inside-out triangles and faces a void's shell inward (both passed the old checks);
   SOLIDWORKS COM errors name the body; the Fusion script wants an empty folder.
   prompt_toolkit is a new dependency (`pip install -e .[dev]` again).
+- **SOLIDWORKS configurations, 8 Dec 2026 (uncommitted):** `geometry solidworks
+  --configuration NAME` shows that configuration for the export, then the one that was
+  active again (IModelDoc2 GetConfigurationNames / ShowConfiguration2 /
+  GetActiveConfiguration, checked in the installed type library); the manifest records
+  it. Body names lose SOLIDWORKS' `<folder>-<body>` wrapper and `[n]` count (the
+  manifest keeps the original as `body`). `_call` no longer calls a COM object that a
+  no-argument method returned (GetActiveConfiguration: "Member not found"). Run on a
+  real part in a SOLIDWORKS with a window: 13 bodies of a 6-configuration part, all
+  closed, configuration put back.
 - **SOLIDWORKS export run in SOLIDWORKS 2026 SP4.1, 8 Dec 2026:** `geometry solidworks`
   on an enclosure assembly (125 solid bodies) through the CLI and a running SOLIDWORKS:
   closed STLs, each body's volume within 0.13 % of SOLIDWORKS' mass properties, and

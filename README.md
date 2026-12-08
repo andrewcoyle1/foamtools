@@ -25,7 +25,8 @@ pytest
 ```powershell
 # 1. CAD: with the assembly open in SOLIDWORKS (pip install -e .[solidworks] once) ...
 foamtools geometry solidworks C:\export --only 'lid*' --only 'tray*'   # globs; omit for all
-#    (read-only; about 1 ms a triangle, so name the CFD bodies in a big assembly)
+#    (read-only; about 1 ms a triangle, so name the CFD bodies in a big assembly;
+#    --configuration 'Rev B' exports that configuration, then shows the active one again)
 #    ... or run tools/fusion/FoamtoolsExport in Fusion (one STL per body, metres)
 foamtools geometry import C:\export --out project\geometry --only lid_v3 --name lid_v3=lid
 # 2. Config: paste the printed regions, set materials and boundaries

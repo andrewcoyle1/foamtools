@@ -73,6 +73,7 @@ class Export:
     source: str  # "solidworks"
     document: str
     tolerance_mm: float | None = None
+    configuration: str | None = None  # the CAD configuration exported, where it has them
     bodies: list[dict] = field(default_factory=list)
     meshes: list[tuple[str, str, list[Tri]]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -109,6 +110,7 @@ class Export:
             "source": self.source,
             "units": "m",
             "document": self.document,
+            "configuration": self.configuration,
             "surface_tolerance_mm": self.tolerance_mm,
             "bodies": self.bodies,
             "skipped": self.skipped,

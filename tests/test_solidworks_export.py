@@ -147,7 +147,26 @@ class Component:
         return tuple(self.bodies), tuple(1 for _ in self.bodies)
 
 
-class Assembly:
+class Configured:
+    """IModelDoc2's configuration calls; one configuration, "Default", unless given."""
+
+    configs: dict | None = None
+    active = "Default"
+
+    def GetActiveConfiguration(self):  # noqa: N802
+        return type("Configuration", (), {"Name": self.active})()
+
+    def GetConfigurationNames(self):  # noqa: N802
+        return tuple(self.configs or ("Default",))
+
+    def ShowConfiguration2(self, name):  # noqa: N802
+        if name not in (self.configs or ("Default",)):
+            return False
+        self.active = name
+        return True
+
+
+class Assembly(Configured):
     def __init__(self, components, title="Enclosure.SLDASM"):
         self.components, self.title, self.resolved = components, title, False
 
@@ -166,9 +185,13 @@ class Assembly:
         return tuple(self.components)
 
 
-class Part:
-    def __init__(self, bodies):
-        self.bodies = bodies
+class Part(Configured):
+    def __init__(self, bodies, configs=None, active="Default"):
+        self._bodies, self.configs, self.active = bodies, configs, active
+
+    @property
+    def bodies(self):
+        return self.configs[self.active] if self.configs else self._bodies
 
     def GetType(self):  # noqa: N802
         return 1
@@ -338,7 +361,7 @@ def test_a_solidworks_failure_names_the_body_not_a_traceback(tmp_path, monkeypat
         def ActiveDoc(self):  # noqa: N802
             raise ComError("Call was rejected by callee.")
 
-    with pytest.raises(RecipeError, match="listing the bodies.*rejected"):
+    with pytest.raises(RecipeError, match="reading the open document.*rejected"):
         solidworks.export(tmp_path / "z", app=Busy())
 
 
@@ -348,3 +371,85 @@ def test_the_same_model_exports_byte_identical_files(tmp_path):
     one = {p.name: p.read_bytes() for p in (tmp_path / "e1").iterdir()}
     two = {p.name: p.read_bytes() for p in (tmp_path / "e2").iterdir()}
     assert one == two and "cad_export.json" in one
+
+
+def test_a_method_whose_result_came_back_as_a_com_object():
+    """Late binding fetches a no-argument method's result as if it were a property; a
+    COM object result (it has _oleobj_) is callable, but calling it invokes its default
+    member. Found listing a part's configurations (GetActiveConfiguration)."""
+
+    class Configuration:
+        _oleobj_ = object()
+        Name = "Default"
+
+        def __call__(self):
+            raise AssertionError("Member not found")
+
+    class Doc:
+        GetActiveConfiguration = Configuration()
+        GetTitle = "box.SLDPRT"
+
+        def GetType(self):  # noqa: N802
+            return 1
+
+    doc = Doc()
+    assert solidworks._call(doc, "GetActiveConfiguration").Name == "Default"
+    assert solidworks._call(doc, "GetTitle") == "box.SLDPRT"
+    assert solidworks._call(doc, "GetType") == 1
+
+
+def test_body_names_lose_their_folder_and_count():
+    # as a real part listed its bodies (SOLIDWORKS 2026)
+    assert solidworks._body_name("heatsink_lid[1]") == "heatsink_lid"
+    assert solidworks._body_name("<ssd_bodies>-<ssd_block[1]>") == "ssd_block"
+    assert solidworks._body_name("Boss-Extrude1") == "Boss-Extrude1"
+    assert solidworks._body_name("a-b") == "a-b"
+
+
+def configured_part():
+    lid = Body("heatsink_lid[1]", (0, 0, 0), (0.2, 0.1, 0.01))
+    ssd = Body("<ssd_bodies>-<ssd_block[1]>", (0, 0, 0.02), (0.02, 0.02, 0.03))
+    return Part(None, configs={"Default": [lid], "With SSD": [lid, ssd]}, active="Default")
+
+
+def test_a_configuration_is_shown_for_the_export_then_put_back(tmp_path):
+    part = configured_part()
+    exp = solidworks.export(tmp_path / "a", app=App(part), configuration="With SSD")
+    assert [b["name"] for b in exp.bodies] == ["heatsink_lid", "ssd_block"]
+    assert [b["body"] for b in exp.bodies] == ["heatsink_lid[1]", "<ssd_bodies>-<ssd_block[1]>"]
+    assert part.active == "Default"
+    manifest = json.loads((tmp_path / "a" / "cad_export.json").read_text(encoding="utf-8"))
+    assert manifest["configuration"] == "With SSD"
+    # without --configuration: the active one, recorded
+    exp = solidworks.export(tmp_path / "b", app=App(part))
+    assert [b["name"] for b in exp.bodies] == ["heatsink_lid"] and exp.configuration == "Default"
+
+
+def test_an_unknown_configuration_or_a_failed_export_puts_it_back(tmp_path):
+    part = configured_part()
+    with pytest.raises(RecipeError, match="--configuration Tall: .*has no such.*With SSD"):
+        solidworks.export(tmp_path / "a", app=App(part), configuration="Tall")
+    assert part.active == "Default" and not (tmp_path / "a").exists()
+    with pytest.raises(RecipeError, match="--only fan: matches no body"):
+        solidworks.export(tmp_path / "b", app=App(part), configuration="With SSD", only=("fan",))
+    assert part.active == "Default"
+
+
+def test_a_configuration_that_cannot_be_shown_again_is_said(tmp_path, monkeypatch):
+    part = configured_part()
+    show = Part.ShowConfiguration2
+    monkeypatch.setattr(Part, "ShowConfiguration2",
+                        lambda self, n: n != "Default" and show(self, n))  # fmt: skip
+    with pytest.raises(RecipeError, match="exported to .*still shows configuration 'With SSD'"):
+        solidworks.export(tmp_path / "a", app=App(part), configuration="With SSD")
+    assert (tmp_path / "a" / "cad_export.json").exists()
+
+
+def test_cli_configuration(tmp_path, monkeypatch):
+    part = configured_part()
+    monkeypatch.setattr(solidworks, "connect", lambda: App(part))
+    result = runner.invoke(
+        app, ["geometry", "solidworks", str(tmp_path / "o"), "--configuration", "With SSD"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "of Lid.SLDPRT (With SSD)" in result.output and "ssd_block.stl" in result.output
