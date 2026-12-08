@@ -49,6 +49,7 @@ def test_problems_found():
         "heated_cube",
         "buoyant_annulus",
         "composite_wall_stl",
+        "sealed_cavity",
     }
 
 
@@ -280,6 +281,39 @@ def test_conjugate_cavity_stl_matches_blocks_version():
     assert (p / "conjugate_cavity_stl/measure.yaml").read_text() == (
         p / "conjugate_cavity/measure.yaml"
     ).read_text()
+
+
+def test_sealed_cavity_matches_conjugate_cavity_stl():
+    from foamtools.geometry.stl import bounds, read_stl
+
+    recipe = get_recipe("cht-steady")
+    stl = recipe.validate(load_config(ROOT / "verification/conjugate_cavity_stl/case.yaml")[0])
+    problem = ROOT / "verification" / "sealed_cavity"
+    sealed = recipe.validate(load_config(problem / "case.yaml")[0])
+    m = load_analytic(problem)
+    for name in ("air_kp", "wall_kp"):
+        assert sealed.materials[name] == stl.materials[name]
+    assert sealed.materials["insulation"].k_W_per_mK == m.CAP_K
+    for b in ("hot", "cold"):
+        assert sealed.boundaries[b].condition == stl.boundaries[b].condition
+    assert sealed.physics == stl.physics
+    assert sealed.mesh == stl.mesh and sealed.run == stl.run
+    cavity = sealed.regions["cavity"]
+    assert cavity.sealed and cavity.point_inside_m == stl.regions["cavity"].point_inside_m
+    assert not sealed.regions["outside"].sealed
+    lo, hi = stl.geometry.domain.min_m, stl.geometry.domain.max_m
+    assert sealed.geometry.domain.min_m == lo
+    assert tuple(sealed.geometry.domain.max_m) == (hi[0], m.TOP, hi[2])
+    # the wall ends where the cap starts, at the cavity's top (conjugate_cavity_stl's)
+    wall_lo, wall_hi = bounds(read_stl(problem / sealed.regions["wall"].stl))
+    cap_lo, cap_hi = bounds(read_stl(problem / sealed.regions["cap"].stl))
+    assert wall_hi[1] == pytest.approx(hi[1]) and cap_lo[1] == pytest.approx(hi[1])
+    assert cap_hi[1] - cap_lo[1] == pytest.approx(m.CAP_THICKNESS)
+    assert cap_hi[1] < m.TOP  # outside air above the cap
+    # the seeds: one in the cavity, one above the cap
+    assert (
+        cavity.point_inside_m[1] < hi[1] < cap_hi[1] < sealed.regions["outside"].point_inside_m[1]
+    )
 
 
 def test_heated_cube_case_matches_parameters():

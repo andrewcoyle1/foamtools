@@ -206,6 +206,16 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
+- **cht-steady 0.14.0, 8 Dec 2026 (uncommitted, v2412 only):** sealed fluids in stl
+  mode (`regions.<fluid>.sealed: true`): air enclosed by STL bodies (an enclosure's
+  internal air) solved as a fluid beside the one outside fluid. Open domain faces skip
+  sealed fluids (written as adiabatic no-slip walls there; pressure level from
+  `pRefCell`), snappy seeds every fluid (the first try meshed only one), and Allrun
+  checks after splitMeshRegions that sealed fluids have 0 faces on open patches and the
+  outside fluid some. New problem `sealed_cavity` (20th: conjugate_cavity_stl sealed,
+  open air above an insulating cap) VERIFIED in WSL (Nu 2.08750 / 2.08723, 2.08 ±
+  0.062; balance 6.2e-5); fixture from that run. Mac confirmation to do. Other cases
+  identical to 0.13.3 apart from the version.
 - **foamtools 0.2.0 hardening, 8 Dec 2026 (uncommitted; recipe output unchanged, cht-steady
   0.13.3):** a bug hunt over the CLI, studies, geometry, config, results and the helper;
   every command was fed damaged inputs (bad YAML/JSON, UTF-16 files from PowerShell `>`,
@@ -389,6 +399,7 @@ Verification reference values are generated, never typed: in
   the Mac (read back 8 Dec 2026: 6.6e-4 K vs 0.01 K, 1.0e-6 W vs 2e-4 W).
 - 18th: reradiating_walls (0.13.0), verified in WSL (fixture from that run) and on the Mac (0.13.3).
 - 19th: reradiating_walls_coarse (0.13.2), verified in WSL (fixture from that run) and on the Mac (0.13.3).
+- 20th: sealed_cavity (0.14.0), verified in WSL (fixture from that run); Mac not yet.
 - 16th and 17th: radiating_gap (0.12.0, verified in WSL; fixture from that run) and
   radiating_channel (0.12.0, verified on the Mac); both Mac-confirmed again at 0.13.3.
 - **Version discipline is enforced:** `tests/test_build_fingerprints.py` rebuilds all
@@ -624,6 +635,6 @@ Verification reference values are generated, never typed: in
 
 - Project work (an electronics enclosure: config, runs, reports) is tracked in
   `CLAUDE.local.md`, git-ignored: no project names or results in this file.
-- No Mac runs outstanding: composite_wall_fill and heated_cube VERIFIED there at 0.13.3,
+- Mac run outstanding: sealed_cavity (0.14.0). Otherwise none: composite_wall_fill and heated_cube VERIFIED there at 0.13.3,
   a study queued there, and transient_slab's run read back VERIFIED (8 Dec 2026).
 - Keep this section current when a milestone lands.

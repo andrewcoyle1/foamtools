@@ -116,7 +116,7 @@ def two_d(cfg: CaseConfig) -> bool:
 
 
 def snappy_dict(
-    cfg: CaseConfig, fluid: str | None, solid_points: dict[str, list[float]] | None = None
+    cfg: CaseConfig, fluids: list[str], solid_points: dict[str, list[float]] | None = None
 ) -> dict[str, Any]:
     """snappyHexMeshDict. With solids, every region gets a ``locationsInMesh`` entry,
     so snappyHexMesh makes a cellZone per region (as tutorial snappyMultiRegionHeater)
@@ -151,10 +151,9 @@ def snappy_dict(
     }
     if cfg.mesh.max_cells is not None:  # snappy stops refining once it is reached
         castellated["maxLocalCells"] = castellated["maxGlobalCells"] = cfg.mesh.max_cells
-    # One seed point per region: the fluid's from the config, the solids' computed.
-    seeds = []
-    if fluid is not None:
-        seeds.append([list(cfg.regions[fluid].point_inside_m), fluid])  # type: ignore[arg-type]
+    # One seed point per region: the fluids' from the config (0.14.0: every fluid, the
+    # outside one and the sealed ones), the solids' computed.
+    seeds = [[list(cfg.regions[f].point_inside_m), f] for f in fluids]  # type: ignore[arg-type]
     seeds += [[solid_points[n], n] for n in cfg.solids()]
     if len(seeds) > 1:
         castellated["locationsInMesh"] = seeds

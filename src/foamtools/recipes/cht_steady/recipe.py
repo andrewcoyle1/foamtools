@@ -1,7 +1,8 @@
 """The ``cht-steady`` recipe: steady conjugate heat transfer, chtMultiRegionSimpleFoam.
 
 Builds blocks-mode cases (blockMesh, one box per region) and stl-mode cases
-(snappyHexMesh around STL surfaces and solids, one fluid region), with solid regions
+(snappyHexMesh around STL surfaces and solids; one outside fluid region, and sealed
+fluid regions enclosed by STL bodies, 0.14.0), with solid regions
 and laminar buoyant air, open to the ambient through `open` boundaries. Radiation in
 fluid cases, turbulence and orthotropic conductivity aren't supported yet; configs that
 need them are rejected at build time rather than producing a case that silently ignores
@@ -39,6 +40,7 @@ from foamtools.recipes.cht_steady.scripts import (
     ALLCLEAN,
     ALLRUN,
     CHECK_REGION_STL,
+    CHECK_SEALED,
     HYDROSTATIC_START,
     MAP_FIELDS,
     MESH_MULTI,
@@ -46,7 +48,9 @@ from foamtools.recipes.cht_steady.scripts import (
     MESH_STL_MULTI,
     MESH_STL_SINGLE,
     OPEN_PRESSURE,
+    OUTSIDE_TOUCHES_SOME,
     RESET_STOP,
+    SEALED_TOUCHES_NONE,
     SOLVE_PARALLEL,
     SOLVE_SERIAL,
     START_FROM,
@@ -54,6 +58,8 @@ from foamtools.recipes.cht_steady.scripts import (
 from foamtools.recipes.cht_steady.topology import (
     initial_temperature,
     neighbours,
+    open_boundaries,
+    outer_fluid,
     reference_pressure,
 )
 
@@ -61,7 +67,7 @@ from foamtools.recipes.cht_steady.topology import (
 @register
 class ChtSteady(Recipe):
     name = "cht-steady"
-    version = "0.13.3"
+    version = "0.14.0"
     solver = "chtMultiRegionSimpleFoam"
     transient_solver = "chtMultiRegionFoam"  # run.transient
     base_tutorial = "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet"
@@ -73,8 +79,24 @@ class ChtSteady(Recipe):
     def _check_supported(self, cfg: ChtSteadyConfig) -> None:
         problems = []
         if not cfg.blocks:
-            if len(cfg.fluids()) > 1:
-                problems.append("regions: stl mode supports one fluid region for now")
+            unsealed = [f for f in cfg.fluids() if not cfg.regions[f].sealed]
+            if len(unsealed) > 1:
+                problems.append(
+                    f"regions: {', '.join(unsealed)}: stl mode takes one fluid that isn't "
+                    "sealed (the air outside); mark the others `sealed: true` (air enclosed "
+                    "by STL bodies)"
+                )
+            if cfg.fluids() and not unsealed:
+                needs = [
+                    n
+                    for n, b in cfg.boundaries.items()
+                    if b.condition.type == "open" or isinstance(b.where, SurfaceFaces)
+                ]
+                if needs:
+                    problems.append(
+                        f"boundaries.{needs[0]}: open boundaries and surfaces bound the air "
+                        "outside, and every fluid is sealed"
+                    )
             if not cfg.fluids() and cfg.geometry.surfaces:  # type: ignore[union-attr]
                 problems.append(
                     "geometry.surfaces: surfaces bound the fluid; with no fluid region, "
@@ -170,11 +192,10 @@ class ChtSteady(Recipe):
             write(mesh_dict, block_mesh_dict(cfg))
         else:
             write(case_dir / "system" / "blockMeshDict", stl_mesh.background_block_mesh(cfg))
-            fluid = cfg.fluids()[0] if cfg.fluids() else None  # solids-only cases have none
             points = stl_mesh.write_surfaces(cfg, case_dir, self.source)
             write(
                 case_dir / "system" / "snappyHexMeshDict",
-                stl_mesh.snappy_dict(cfg, fluid, points),
+                stl_mesh.snappy_dict(cfg, cfg.fluids(), points),
             )
         write(case_dir / "system" / "controlDict", self._control_dict(cfg))
         write(case_dir / "system" / "fvSchemes", template.TOP_FV_SCHEMES)
@@ -269,6 +290,7 @@ class ChtSteady(Recipe):
             mesh = MESH_STL_SINGLE.format(region=single, features=features)
         elif not cfg.blocks:
             checks = "\n".join(CHECK_REGION_STL.format(region=r) for r in regions)
+            checks += self._sealed_checks(cfg)
             mesh = MESH_STL_MULTI.format(checks=checks, features=features)
         else:
             mesh = MESH_SINGLE.format(region=single) if single else MESH_MULTI
@@ -302,6 +324,20 @@ class ChtSteady(Recipe):
         )
         write_script(case_dir / "Allrun", allrun)
         write_script(case_dir / "Allclean", ALLCLEAN)
+
+    @staticmethod
+    def _sealed_checks(cfg: ChtSteadyConfig) -> str:
+        """Allrun lines checking, once meshed, that sealed fluids touch no open face
+        and the outside fluid does (empty without a sealed fluid and an open face)."""
+        opened = open_boundaries(cfg)
+        shut = [f for f in cfg.fluids() if cfg.regions[f].sealed]
+        if not opened or not shut:
+            return ""
+        lines = [SEALED_TOUCHES_NONE.format(region=f, patch=p) for f in shut for p in opened]
+        outside = outer_fluid(cfg)
+        if outside is not None and outside not in shut:
+            lines.append(OUTSIDE_TOUCHES_SOME.format(region=outside, patches=" ".join(opened)))
+        return "\n" + CHECK_SEALED.format(checks="\n".join(lines))
 
     def _control_dict(self, cfg: ChtSteadyConfig) -> dict[str, Any]:
         t = cfg.run.transient

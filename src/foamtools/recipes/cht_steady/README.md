@@ -2,7 +2,7 @@
 
 Steady conjugate heat transfer with `chtMultiRegionSimpleFoam` (OpenFOAM ESI v2512).
 
-**Status: version 0.13.3 (0.10.1 to 0.13.3; the four radiation problems verified on the Mac at 0.13.3; other 0.10.1–0.13.x changes v2412 only, transient_slab's Mac run not read back).** Blocks mode: solids, all wall conditions, laminar buoyant
+**Status: version 0.14.0 (sealed fluids: sealed_cavity verified on local v2412 only; the four radiation problems verified on the Mac at 0.13.3).** Blocks mode: solids, all wall conditions, laminar buoyant
 air and air-solid coupling, verified on six problems (5 Dec 2026). stl mode: one fluid
 region meshed by snappyHexMesh around STL surfaces (as boundaries) and STL solids, 2D
 and 3D, verified on six problems (6 Dec 2026). Runs can stop themselves once their
@@ -16,15 +16,18 @@ air as a conducting solid. Solid-only cases can run as transients
 (`run.transient`, chtMultiRegionFoam, outputs as means over a time window; 0.11.0,
 verified on transient_slab); transient runs with a fluid are rejected (see Transient
 runs). Fluid cases can radiate between surfaces through the air (fvDOM, grey diffuse
-surfaces, open faces black; 0.12.0, verified on radiating_gap).
+surfaces, open faces black; 0.12.0, verified on radiating_gap). In stl mode, fluids
+enclosed by STL bodies (`sealed: true`) are solved beside the outside air (0.14.0,
+verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 
-## Scope of version 0.12
+## Scope of version 0.14
 
 | Supported | Not yet (rejected at build time with a message) |
 |---|---|
-| `geometry.mode: blocks` (blockMesh, one hex block per region) | Several fluid regions in stl mode |
+| `geometry.mode: blocks` (blockMesh, one hex block per region) | More than one fluid in stl mode that isn't sealed |
 | `geometry.mode: stl`: one fluid region, STL solid regions (closed STLs), `geometry.surfaces` as boundaries, 2D slabs; domain-face conditions apply to every region touching the face | Surfaces touching a solid (they bound the fluid only) |
 | stl mode: solids without an STL (`point_inside_m`: the space the other STLs and the domain enclose; 0.10.0); `mesh.max_cells` sets snappyHexMesh's cell limit (0.10.0) | Refinement levels on a solid without an STL (it takes its neighbours' surface levels) |
+| stl mode: sealed fluid regions (`sealed: true`, enclosed by STL bodies; 0.14.0) beside one outside fluid | Surfaces (`geometry.surfaces`) inside a sealed fluid (they bound the outside fluid only) |
 | | Surface refinement other than per-surface/per-region `level`; any `level` in 2D (0.8.1); feature-edge files; layers |
 | Solid regions, isotropic constant properties | Turbulent flow (`k_omega_sst`) |
 | Laminar fluid regions: ideal gas, constant mu and cp, gravity | Radiation by `viewFactor`; a radiation environment other than ambient |
@@ -81,7 +84,8 @@ The dictionaries copied from these are in `template.py`.
    surfaces merged and scaled to metres, so snappyHexMesh makes one patch per boundary,
    named after it (as in blocks mode). Provenance records each input STL's SHA-256.
 3. `system/snappyHexMeshDict`: castellate and snap, no layers; `locationInMesh` is the
-   fluid's `point_inside_m`; level per surface. Feature snapping is off for 2D cases
+   fluid's `point_inside_m` (with sealed fluids or solids, `locationsInMesh` lists
+   every fluid and solid; 0.14.0); level per surface. Feature snapping is off for 2D cases
    (a domain one background cell thick with `empty` faces): snapping to where a surface
    meets the domain would bend the empty faces.
 4. `Allrun`: blockMesh, snappyHexMesh, move the mesh into `constant/<fluid>/`,
@@ -113,6 +117,15 @@ The dictionaries copied from these are in `template.py`.
 8. A domain face that lies entirely outside the fluid ends with no faces, and
    snappyHexMesh removes the patch (createPatch can't restore an empty one). Its
    outputs are optional: `Q` = 0, no `T`; the `T_` function object has `errors warn`.
+9. Sealed fluids (0.14.0): `open` domain faces and surfaces belong to the outside
+   fluid only; in a sealed fluid's fields an open face is written as an adiabatic
+   no-slip wall (if snappy leaves it any faces, the check below fails first), and it
+   gets no open-face set-up (hydrostatic p, setExprBoundaryFields). Other domain-face
+   conditions apply to it as to every region. Every fluid gets `pRefCell 0`,
+   `pRefValue 0` (unchanged): it is what fixes a sealed fluid's pressure level. After
+   checkMesh on the regions, Allrun reads `constant/<region>/polyMesh/boundary`: each
+   sealed fluid must have 0 faces on every open patch and the outside fluid more
+   than 0 in all, or it stops naming the region (a leaking seal or swapped seeds).
 
 ## Deviations from the tutorials, and why
 
@@ -399,6 +412,7 @@ with a cell field, every `solverFreq` iterations.
 | `radiating_channel` | radiation through `open` faces: black at their face temperature, `Q_rad_<b>` sign and size (buoyant_channel with black walls; exact net radiation out of the inlet) | **verified** 7 Dec 2026 (0.12.0, Mac v2512): m and Q_carried +0.29 % (1 %), radiation ratio 1.000006 (0.01), balance 3.8e-3 after the Q_rad double count was fixed; 0.12.1 (local v2412): same to 4 digits, balance 3.8e-3, settled at 2359 iterations; 0.13.0 (local v2412, means, converged rays): same to 6 digits, balance 3.8e-3. **Mac (v2512) 7 Dec 2026, 0.13.3: VERIFIED, ratio 1.00000602, m and Q_carried +0.29 %, balance 3.81e-3, settled at 2757 iterations.** |
 | `reradiating_walls` | adiabatic walls of a radiating fluid give back what they absorb (net heat zero); fixed-T fluid walls exchanging radiation in 2D; ray convergence (balance) | **verified** 7 Dec 2026 (0.13.0, local v2412): Q_top, Q_bottom ~1e-20 W (tolerance 1e-5 W), T_top − T_bottom 0 (0.01 K), balance 9.8e-7 (1e-3). With 0.12.2's walls: −4.7e-4 W each, FAIL. 0.13.2 (qrRelaxation): Q ~2e-12 W, balance 3e-8, settled at 7736 iterations. **Mac (v2512) 7 Dec 2026, 0.13.3: VERIFIED, Q_top, Q_bottom 1.7e-11 W, balance 4.2e-8.** |
 | `reradiating_walls_coarse` | the same 10x larger in 10 x 10 cells: adiabatic radiating walls beside coarse cells stay stable (damped qr) | **verified** 7 Dec 2026 (0.13.2, local v2412): Q_top, Q_bottom ~1e-16 W (tolerance 1e-4 W), T_top − T_bottom 0 (0.01 K), balance 1.2e-15 (1e-3). 0.13.1 (undamped): negative T at iteration 11. **Mac (v2512) 7 Dec 2026, 0.13.3: VERIFIED, Q ~1e-16 W, balance 9.3e-16.** |
+| `sealed_cavity` | two fluid regions in stl mode: a sealed cavity (conjugate_cavity_stl) beside open air behind an insulating cap; an open face skipped by the sealed air, its own pressure reference, domain faces still applying to it; the Allrun's sealed check | **verified** 8 Dec 2026 (0.14.0, local v2412): Nu_hot 2.08750, Nu_cold 2.08723 (2.08 ± 0.062; conjugate_cavity_stl 2.08735 / 2.08767), balance 6.2e-5. Mac (v2512) not yet |
 | `heated_cavity_gci` | mesh study, blocks mode: `heated_cavity` at 40², 60², 90²; GCI against Hortmann et al. 1990 (Nu 2.2448) | **accepted** (0.8.0, local v2412 and Mac v2512): p = 1.98, Nu_ext 2.24517 (+0.016 %), GCI 0.136 % |
 
 **0.8.0 rerun** (7 Dec 2026, local v2412; fluid solver tolerances changed, solid-only
@@ -413,6 +427,14 @@ both studies identical to local in every printed digit; heated_cavity differs in
 4 MPI processes, Open MPI on the Mac and MPICH locally).
 ## Changelog
 
+- 0.14.0 (8 Dec 2026): sealed fluids in stl mode (`regions.<fluid>.sealed: true`):
+  air enclosed by STL bodies, solved as a fluid beside the one outside fluid. Open
+  domain faces skip sealed fluids (an adiabatic wall in their fields); snappyHexMesh
+  seeds every fluid; Allrun checks after splitMeshRegions which fluid touches the
+  open faces. Validation: more than one unsealed fluid, every fluid sealed while
+  open boundaries or surfaces exist, `sealed` on a solid or in blocks mode. New
+  problem `sealed_cavity` VERIFIED in WSL. Cases without a sealed fluid are
+  identical to 0.13.3 apart from the version.
 - 0.13.3 (7 Dec 2026): stopping once settled (`system/settle`, foam-remote.sh): stl
   domain faces are watched, marked `optional` (no file or no rows: settled, "absent");
   open-face flows (`H_`, `Q_rad_`) settle on their means (the two half-window means

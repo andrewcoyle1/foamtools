@@ -11,7 +11,7 @@ with a message, what it can't build yet:
 
 | Built | Not yet (rejected at build time) |
 |---|---|
-| blocks mode; stl mode with one fluid region, STL solids, STL surfaces, 2D slabs | several fluid regions in stl mode |
+| blocks mode; stl mode with one outside fluid region, STL solids, STL surfaces, 2D slabs | more than one fluid in stl mode that isn't `sealed` |
 | solids, laminar buoyant air (`flow: laminar`) | `flow: k_omega_sst` |
 | radiation from solid walls to ambient (`convective` with `emissivity`); radiation through fluids (`physics.radiation.model: fvDOM`; 0.12.0) | `viewFactor`; `environment_T` other than ambient |
 | `adiabatic`, `fixed_temperature`, `heat_flux`, `convective`, `wall`, `empty`, `open` (fluids; 0.9.0) | `open` on STL surfaces |
@@ -24,6 +24,7 @@ with a message, what it can't build yet:
 | `mesh.refinement_offset`, `mesh.refinement_ratio`; mesh studies (`foamtools study mesh`, `study results`) | |
 | parameter sweeps (`foamtools study sweep`; foamtools 0.2.0) | |
 | stl mode: solids without an STL (`point_inside_m`; 0.10.0), `mesh.max_cells` (0.10.0) | refinement levels on a solid without an STL |
+| stl mode: sealed fluids (`sealed: true`, air enclosed by STL bodies; 0.14.0) | |
 
 A config describes one case: what the regions are, what they're made of, how they
 touch, what the boundaries do and how fine the mesh is. The recipe turns it into an
@@ -167,6 +168,7 @@ regions:
     point_inside_m: [x, y, z]          # the space the other STLs and the domain enclose
     # geometry (stl mode, fluids):
     point_inside_m: [x, y, z]          # required for each fluid region
+    sealed: true                       # enclosed by STL bodies: touches no open face
     # optional, both modes:
     heat_sources:
       - { power_W: 25 }                # total power, spread uniformly over the region
@@ -187,6 +189,18 @@ regions:
   seeds in one region); `mesh` levels are rejected (its cells take the
   levels of the surfaces around it). If the space isn't sealed it merges with
   whatever it leaks into, and snappyHexMesh reports both seeds in one region.
+
+- **Sealed fluids** (stl mode, 0.14.0): a fluid with `sealed: true` is air that STL
+  bodies enclose, such as an enclosure's internal air, solved as a fluid (buoyant
+  flow, radiation when it's on) beside the air outside. A case has at most one fluid
+  that isn't sealed (the outside air); `open` boundaries and `geometry.surfaces`
+  belong to it. Every other domain-face condition applies to sealed fluids too
+  (fixed temperature, `wall`, `empty`). A sealed fluid has no pressure level from
+  outside: the solver fixes it at one cell (`pRefCell`), as in any closed cavity.
+  After meshing, Allrun checks that each sealed fluid has no faces on an `open`
+  boundary and that the outside fluid has some, and stops with the region's name
+  if not (the seal leaks, or the seed points are swapped). `sealed` is for fluids
+  in stl mode only.
 
 - **`emissivity`** (solids, grey diffuse) is needed when `physics.radiation` is on in
   a case with air: for each solid next to a fluid in blocks mode, every solid in stl
@@ -482,8 +496,8 @@ run:
 ## Example 2: a sealed electronics box (stl mode)
 
 This is the shape a project config takes; it lives in the project's folder, not in
-this repo. Values are illustrative. It's valid against the schema, but `cht-steady`
-0.12.0 can't build it yet: it needs two fluid regions in stl mode.
+this repo. Values are illustrative. The internal air is a sealed fluid (`cht-steady`
+0.14.0).
 
 ```yaml
 foamtools: 1
@@ -498,7 +512,8 @@ geometry:
 
 regions:
   outside_air:  { type: fluid, material: air, point_inside_m: [0.044, 0.018, 0.200] }
-  inside_air:   { type: fluid, material: air, point_inside_m: [-0.020, 0.000, 0.000] }
+  inside_air:   { type: fluid, material: air, point_inside_m: [-0.020, 0.000, 0.000],
+                  sealed: true }
   lid:          { type: solid, material: al_6060, stl: geometry/heatsink_lid.stl,
                   emissivity: 0.85, mesh: { level: [4, 5] } }
   pedestal:     { type: solid, material: al_6061_t6, stl: geometry/pedestal_with_gap_filler.stl,

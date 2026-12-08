@@ -1,0 +1,79 @@
+# The conjugate cavity (Kaminski & Prakash 1986, Ra = 7e4, Kr = 1) as sealed air, with
+# open air above it behind an insulating cap. Values as in
+# verification/conjugate_cavity_stl/case.yaml (a test checks they match); the cap and
+# the domain's top come from analytic.py.
+foamtools: 1
+recipe: cht-steady
+name: sealed_cavity
+description: >
+  conjugate_cavity_stl with the cavity air sealed (sealed: true) and a second, open
+  fluid region above it, behind a cap of conductivity 1e-6. Tests two fluid regions in
+  stl mode, an open face that skips the sealed air, and the sealed air's pressure
+  reference. Reference Nu 2.08.
+
+materials:
+  air_kp:
+    phase: gas
+    model: ideal_gas
+    molar_mass_kg_per_kmol: 28.96
+    mu_Pa_s: 1.8e-05
+    Pr: 0.7
+    cp_J_per_kgK: 1007.0
+  wall_kp: { phase: solid, k_W_per_mK: 0.025894285714285717, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  insulation: { phase: solid, k_W_per_mK: 1.0e-6, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [0.0, 0.0, 0.0]
+    max_m: [0.06, 0.08, 0.000625]
+
+regions:
+  wall:
+    type: solid
+    material: wall_kp
+    stl: geometry/wall.stl
+  cap:
+    type: solid
+    material: insulation
+    stl: geometry/cap.stl
+  cavity:
+    type: fluid
+    material: air_kp
+    point_inside_m: [0.035, 0.025, 0.0003125]
+    sealed: true
+  outside:
+    type: fluid
+    material: air_kp
+    point_inside_m: [0.03, 0.065, 0.0003125]
+
+boundaries:
+  hot:
+    where: { domain: x- }           # wall, cap end, outside air
+    condition: { type: fixed_temperature, T_K: 302.940160328663 }
+  cold:
+    where: { domain: x+ }           # cavity, cap end, outside air
+    condition: { type: fixed_temperature, T_K: 297.059839671337 }
+  bottom:
+    where: { domain: y- }           # wall and cavity
+    condition: { type: adiabatic }
+  top:
+    where: { domain: y+ }           # outside air only
+    condition: { type: open }
+  sides:
+    where: { domain: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, -9.81, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: "off" }
+
+mesh:
+  background_cell_size_m: 0.000625
+
+run:
+  iterations: 8000
+  write_interval: 500
+  convergence: { residual: 1.0e-6, energy_balance_rel: 0.005 }

@@ -1,0 +1,219 @@
+{
+  "config": {
+    "boundaries": {
+      "bottom": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "y-"
+          ]
+        }
+      },
+      "cold": {
+        "condition": {
+          "T_K": 297.059839671337,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "x+"
+          ]
+        }
+      },
+      "hot": {
+        "condition": {
+          "T_K": 302.940160328663,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "x-"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "z-",
+            "z+"
+          ]
+        }
+      },
+      "top": {
+        "condition": {
+          "type": "open"
+        },
+        "where": {
+          "domain": [
+            "y+"
+          ]
+        }
+      }
+    },
+    "description": "conjugate_cavity_stl with the cavity air sealed (sealed: true) and a second, open fluid region above it, behind a cap of conductivity 1e-6. Tests two fluid regions in stl mode, an open face that skips the sealed air, and the sealed air's pressure reference. Reference Nu 2.08.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.06,
+          0.08,
+          0.000625
+        ],
+        "min_m": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {}
+    },
+    "interfaces": [],
+    "materials": {
+      "air_kp": {
+        "Pr": 0.7,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 1.8e-05,
+        "note": "",
+        "phase": "gas"
+      },
+      "insulation": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 1e-06,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      },
+      "wall_kp": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 0.025894285714285717,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.000625,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "sealed_cavity",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        -9.81,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off",
+        "n_phi": null,
+        "n_theta": null,
+        "solver_freq": null
+      }
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "cap": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "insulation",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/cap.stl",
+        "type": "solid"
+      },
+      "cavity": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air_kp",
+        "mesh": null,
+        "point_inside_m": [
+          0.035,
+          0.025,
+          0.0003125
+        ],
+        "sealed": true,
+        "stl": null,
+        "type": "fluid"
+      },
+      "outside": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "air_kp",
+        "mesh": null,
+        "point_inside_m": [
+          0.03,
+          0.065,
+          0.0003125
+        ],
+        "sealed": null,
+        "stl": null,
+        "type": "fluid"
+      },
+      "wall": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "wall_kp",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/wall.stl",
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.005,
+        "residual": 1e-06,
+        "stop_when_settled": null
+      },
+      "iterations": 8000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "249c167d018840791edaab43f50fcca68364c79c83a0b43d2a8f95282ec5eecd",
+  "foamtools_version": "0.2.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "inputs": {
+    "geometry/cap.stl": "2f020d320cf479554259385e91d8d12ea6bb82995afe2cd65e984735f81af2f7",
+    "geometry/wall.stl": "f3cac448a90e074ac66d6d14b7693500d3c8ddc3adf9d19ee2f384fd63690154"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.14.0"
+  }
+}

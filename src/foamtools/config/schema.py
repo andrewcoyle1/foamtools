@@ -158,6 +158,9 @@ class Region(Strict):
     heat_sources: tuple[HeatSource, ...] = ()
     emissivity: Fraction01 | None = None
     mesh: RegionMesh | None = None
+    # stl mode, fluids: enclosed by STL bodies (an enclosure's internal air), so it
+    # touches no open boundary. None, not False, by default (verify ignores unset keys).
+    sealed: bool | None = None
 
     @model_validator(mode="after")
     def _box_ordered(self) -> Region:
@@ -606,6 +609,8 @@ class CaseConfig(Strict):
                     errors.append(f"{key}: blocks mode needs box_m and cells")
                 if r.stl is not None or r.point_inside_m is not None or r.mesh is not None:
                     errors.append(f"{key}: stl, point_inside_m and mesh are for stl mode")
+                if r.sealed is not None:
+                    errors.append(f"{key}.sealed: for stl mode (blocks-mode faces are explicit)")
             else:
                 if r.box_m is not None or r.cells is not None:
                     errors.append(f"{key}: box_m and cells are for blocks mode")
@@ -625,6 +630,8 @@ class CaseConfig(Strict):
                                 f"{key}.mesh: refinement levels need an STL; a solid without "
                                 "one is meshed at its neighbours' surface levels"
                             )
+                if r.type == "solid" and r.sealed is not None:
+                    errors.append(f"{key}.sealed: only a fluid can be sealed")
                 if r.type == "fluid":
                     if r.stl is not None:
                         errors.append(f"{key}.stl: fluids fill the domain, they have no STL")

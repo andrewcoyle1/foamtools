@@ -181,7 +181,7 @@ def test_unsupported_features_are_rejected(raw, tmp_path, change, message):
     assert not (tmp_path / "x").exists()
 
 
-def test_stl_mode_allows_one_fluid_region_at_most(tmp_path):
+def test_stl_mode_allows_one_unsealed_fluid_region_at_most(tmp_path):
     air = {
         "phase": "gas",
         "model": "ideal_gas",
@@ -214,7 +214,7 @@ def test_stl_mode_allows_one_fluid_region_at_most(tmp_path):
         "mesh": {"background_cell_size_m": 0.1},
         "run": {"iterations": 10},
     }
-    with pytest.raises(RecipeError, match="one fluid region"):
+    with pytest.raises(RecipeError, match="one fluid that isn.t sealed"):
         get_recipe("cht-steady").generate(raw, tmp_path / "box", git=GIT, base_dir=tmp_path)
 
 
