@@ -24,31 +24,51 @@ that live **outside** this repo. Read this file fully before changing anything.
 - The Mac has 24 GB RAM. Budget roughly 1–1.5 GB per million cells for multi-region
   CHT; check `memory_pressure` rather than "unused" memory.
 
-## Layer 0: running cases (exists today, repo root)
+## Layer 0: running cases (`foamtools` CLI + `foam-remote.sh`)
 
-- `foam.ps1` (PC) and `foam-remote.sh` (installed on the Mac as `~/foam-remote.sh`).
-  Commands: `setup`, `push`, `run` (`-Watch` to follow it), `status`, `watch`
-  (`watch <case>`: a dashboard redrawn in place every 0.5 s (`WATCH_EVERY`): step,
+- The CLI (`src/foamtools/remote.py`, foamtools 0.2.0) moves files and calls
+  `foam-remote.sh`, which does the work on the run host (installed there as
+  `~/foam-remote.sh` by `foamtools setup`). Commands: `hosts`, `setup`, `push`, `run`
+  (`--clean`, `--command`, `--watch`), `status`, `watch` (`--log`), `settled`, `stop`, `pull`
+  (`--to`), `list`, `cat --remote`, `shell`, `mpitest`; all take `--host`. Hosts are in
+  `~/.foamtools.yaml` (or `FOAMTOOLS_HOSTS`): `ssh: user@host` (+ `fallback`, tried
+  when ssh can't connect: exit 255) or `local: true` (Linux/macOS/WSL: runs the repo's
+  helper with bash), each with optional `cases` (default `~/cases`) and `env` (the
+  script that loads OpenFOAM; default `~/of-esi-env.sh`). SSH runs with
+  `BatchMode=yes`; archives go through ssh's stdin/stdout (`unpack`, `pack <case> -`),
+  no scp. Values put into the remote command are restricted to `[A-Za-z0-9_./~:-]`
+  and arguments are `shlex.quote`d and handed to ssh by Python's subprocess, never
+  through PowerShell (a `'` in `--command` becomes `'"'"'`, which Python passes intact).
+- `push` tars with Python (All* and executable files 755, others 644; no
+  `processor*`, `*.previous`), so Windows' tar and CRLF don't matter; `foam-remote.sh
+  run` still fixes All* scripts. `push` replaces the host's folder and `pull` the local
+  one, each keeping the old one as `<name>.previous` (push used to unpack over the
+  host's folder: an earlier run's logs made Allrun skip every step, first CLI run on the
+  Mac, 8 Dec 2026). A pulled case holds its logs, so pushing it back brings them along:
+  a plain `run` (no `--command`) of a case or study with a log other than log.remote is
+  refused; `run --clean` runs `./Allclean && ./Allrun` (each case of a study).
+- A study folder (with study.json) is pushed whole; `run <study>` calls `queue`, which
+  runs its cases one after another in study.json's order (`queue.log`, `.queue.pid`);
+  `watch`/`status`/`stop` take the study and follow its current case.
+- `watch <case>`: a dashboard redrawn every 0.5 s (`WATCH_EVERY`): step,
   iteration/endTime, it/s, latest initial residual vs residualControl and T range per
-  region, and each settle series' variation vs its limit (`.settle.status`, written by
-  every settle check); the last 10 lines of the log during non-solver steps;
-  `watch <case> log` streams the raw log instead; Ctrl+C stops watching, not the job),
-  `settled`, `stop`, `pull`, `list`, `shell`.
+  region, each settle series' variation vs its limit (`.settle.status`); the last 10
+  lines of the log during non-solver steps. `--log` streams the raw log. Ctrl+C stops
+  watching, not the job.
 - `run` on a case with `system/settle` (built with `stop_when_settled`) also starts a
   watcher (`settle-watch`) that stops the run once its outputs settle; progress in
-  `settle.log`. `FOAM_CASES` overrides `~/cases`, which is how Claude runs the same
-  watcher locally: `./Allrun > log.remote 2>&1 & echo $! > .remote.pid`, then
-  `FOAM_CASES=<parent> SETTLE_EVERY=5 bash foam-remote.sh settle-watch <case>`, all in
-  one command (background jobs die with it).
-- Cases on the Mac live in `~/cases/<name>`. `run` executes `./Allrun` by default,
-  survives disconnect (nohup + caffeinate) and writes `log.remote`.
-- After editing `foam-remote.sh`, the user must run `.\foam.ps1 setup` to reinstall it.
-- PowerShell 5.1 mangles double quotes inside native-command arguments. Never pass
-  a string containing `"` to `ssh`/`scp`; use single quotes or put logic in
-  `foam-remote.sh`. Windows `tar` drops the executable bit and files may gain CRLF;
-  `foam-remote.sh run` fixes both for `All*` scripts — keep that behaviour.
-- Planned: the `foamtools` CLI absorbs these commands. Until then, don't duplicate
-  their logic in Python; call them.
+  `settle.log`. `FOAM_CASES` overrides `~/cases`. Locally (WSL), a `local: true` host
+  does all of this; or by hand: `./Allrun > log.remote 2>&1 & echo $! > .remote.pid`,
+  then `FOAM_CASES=<parent> SETTLE_EVERY=5 bash foam-remote.sh settle-watch <case>`,
+  all in one command (background jobs die with it).
+- `foam-remote.sh` is portable: it mounts the OpenFOAM disk image and uses
+  `caffeinate` only on macOS (when the .dmg / binary exist), `free` instead of `top -l`
+  elsewhere. Jobs survive disconnect (nohup) and write `log.remote`.
+- After editing `foam-remote.sh`, the user must run `foamtools setup` to reinstall it.
+- `foam.ps1` (the PowerShell predecessor) was removed on 8 Dec 2026, once the CLI had
+  run a case on the Mac end to end (radiating_gap: setup, push, `run --clean --watch`,
+  pull, VERIFIED). PowerShell 5.1 mangles double quotes inside native-command
+  arguments: still never put a `"` into an `ssh` argument.
 
 ## Architecture (layers 1–6)
 
@@ -66,22 +86,29 @@ Layout (built so far; planned pieces marked):
 
 ```
 CLAUDE.md  README.md  pyproject.toml
-foam.ps1  foam-remote.sh            # layer 0 (until absorbed by the CLI)
+foam-remote.sh                      # layer 0: the helper on the run host (foamtools setup)
+tools/fusion/FoamtoolsExport/       # Fusion script: one STL per body (metres) + manifest
 docs/adding-a-recipe.md             # the contract every recipe follows
 docs/config-format.md               # the config spec, with what's built
 src/foamtools/
   cli.py                            # foamtools <command>
+  repl.py                           # foamtools alone: the interactive prompt (prompt_toolkit)
+  show.py                           # foamtools cat: case files, configs resolved, dry runs
   config/      schema.py (shared models) load.py (YAML, materials merge, STL paths)
   data/        materials.yaml (shared materials library)
   geometry/    stl.py (read/write, closed check, inside test, volume)
+               importer.py (geometry import/check: CAD export -> named STLs in metres)
+               cadexport.py solidworks.py (geometry solidworks: SOLIDWORKS over COM)
   recipes/     base.py (Recipe, Output, registry, generate, provenance)
     cht_steady/  recipe.py (the class: checks, build) schema.py template.py
                  topology.py fields.py outputs.py scripts.py io.py
                  blocks.py stl_mesh.py radiation.py README.md
   results/     read.py compare.py fixture.py gci.py (Celik et al. 2008 grid convergence)
   studies/     mesh.py (study mesh: one config at several refinement offsets; study results)
+               sweep.py (study sweep: variants and/or a grid of dotted-key values)
+  remote.py    hosts file, push/pull archives, calling foam-remote.sh (layer 0)
   provenance.py  verification.py
-  (planned: studies/ sweeps; references/flowsim.py)
+  (planned: references/flowsim.py)
 verification/<problem>/{analytic.py, expected.yaml, measure.yaml, case.yaml, README.md}
 tests/  tests/data/<problem>_run/ (trimmed real runs)  tests/build_fingerprints.py
 cases/                              # scratch output, git-ignored
@@ -159,8 +186,16 @@ foamtools verify verification/<problem> --case cases/<name>   # PASS/FAIL + drif
 foamtools fixture <case> tests/data/<problem>_run              # trim a run for tests
 foamtools study mesh <config.yaml> [--ratio 1.5] [--offsets 0,1,2]   # -> cases/<name>_mesh/
 foamtools study results cases/<name>_mesh [--csv f.csv] [--problem verification/<p>]  # GCI
+foamtools study sweep <sweep.yaml>             # -> cases/<sweep>/ (variants and/or a grid)
+foamtools study results cases/<sweep> [--outputs 'T_*'] [--celsius] [--csv f.csv]
+foamtools geometry import <export dir> --out <dir> [--only 'lid*'] [--name old=new] [--units mm]
+foamtools geometry check <file.stl>... [--units mm]
 python tests/build_fingerprints.py --write    # after bumping a recipe version
-.\foam.ps1 push|run|watch|status|pull <case>   # layer 0, the user runs these
+foamtools push|run|watch|status|pull|stop <case or study> [--host H]   # layer 0
+foamtools setup [--host H]                     # after foam-remote.sh changes
+foamtools cat <case|config.yaml|hosts|materials> [file] [--remote] [-n N] [--files]
+foamtools geometry solidworks <empty dir> [--only 'lid*']   # SOLIDWORKS open, pywin32
+foamtools                                      # interactive prompt: /help, Tab, history
 ```
 
 Verification reference values are generated, never typed: in
@@ -171,6 +206,67 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
+- **foamtools 0.2.0 hardening, 8 Dec 2026 (uncommitted; recipe output unchanged, cht-steady
+  0.13.3):** a bug hunt over the CLI, studies, geometry, config, results and the helper;
+  every command was fed damaged inputs (bad YAML/JSON, UTF-16 files from PowerShell `>`,
+  nan/inf, missing files, folders that aren't cases) and now fails with a message, not a
+  traceback. Notable fixes: `--overwrite` won't delete a folder without foamtools.json;
+  rebuilding a study drops cases the new one lacks (push sent them); a mesh study validates
+  every offset before writing; a half-written last row (pull during a run) is dropped.
+  New: `foamtools cat` (cases, the run host's copy, configs resolved, recipe dry runs,
+  hosts, materials), the interactive prompt (`foamtools` alone), `--version`, plain
+  `--flag` options. `foam-remote.sh` gained `cat`, installed on the Mac by `foamtools setup` 8 Dec
+  2026. `cat --remote` run end to end in WSL (local host and a stand-in ssh, after a
+  real run) and on the Mac (radiating_gap: 146-file listing, `log.remote -n 20`). On the
+  Mac 8 Dec 2026 at 0.13.3: composite_wall_fill and heated_cube VERIFIED (Q_out within
+  3.7e-9 W, tolerance 1e-3 W), and a 2-case composite_wall sweep queued by `run <study>`
+  ran one case after the other, both matching the exact solution; a host
+  without the helper (bash exit 127) now says to run `foamtools setup --host <h>`.
+  Then two independent reviews (helper; CAD export/import), every finding fixed with a
+  test. Helper: `stop` marks a queue stopped before killing it (a case ending as its
+  solver died let the queue start the next, untracked); pid start times compared in
+  `LC_ALL=C TZ=UTC0` (a Terminal on the Mac formats `lstart` differently from ssh, so
+  `stop` there forgot a live job); `pack` of a running case accepts tar's exit 1; a
+  study's case can't be run by hand while its queue runs; settle watchers are killed by
+  `stop`; jobs re-run the helper by absolute path. Installed on the Mac and run there 8
+  Dec 2026 (queue_check `run --clean --watch`: both cases in order, exact answers). CAD:
+  `stl.orient` (shared by the SOLIDWORKS export and `geometry import`) turns single
+  inside-out triangles and faces a void's shell inward (both passed the old checks);
+  SOLIDWORKS COM errors name the body; the Fusion script wants an empty folder.
+  prompt_toolkit is a new dependency (`pip install -e .[dev]` again).
+- **SOLIDWORKS export run in SOLIDWORKS 2026 SP4.1, 8 Dec 2026:** `geometry solidworks`
+  on an enclosure assembly (125 solid bodies) through the CLI and a running SOLIDWORKS:
+  closed STLs, each body's volume within 0.13 % of SOLIDWORKS' mass properties, and
+  where the model hadn't changed, boxes equal to the Fusion export's to 0.001 mm after
+  one rigid move (SOLIDWORKS model is Y-up, Fusion's Z-up). The first run found
+  three faults, fixed: `GetTessellation(None)` throws (needs an empty VARIANT), facets
+  read at 8 ms a triangle in a SOLIDWORKS with a window (`CommandInProgress` while
+  reading: 1.2 ms, same triangles), second instances named `part_37_part` (now
+  `part_37`). An imported reference body with two overlapping faces (an edge shared by
+  four facets) stopped a whole-assembly export: a body whose own mesh is open or
+  non-manifold is now left out with the reason (CLI and manifest `skipped`); a centre of
+  mass off the body's still stops everything. A SOLIDWORKS started by COM has no window and `GetActiveObject` can't find
+  it; the CLI only attaches to one the user opened.
+- **foamtools 0.2.0 on the Mac, 8 Dec 2026:** `foamtools setup`, push, `run --clean
+  --watch`, pull over real ssh (192.168.100.1, key-only): radiating_gap VERIFIED, same
+  digits as at 0.13.3. The first try found two faults, both fixed: push unpacked over
+  the host's folder, and a pulled case pushed back carried its logs, so Allrun skipped
+  every step and the old results came back (now push replaces the folder, and a plain
+  `run` refuses a case holding a run: `--clean`). `foam.ps1` removed.
+- **Fusion export run in Fusion, 8 Dec 2026:** FoamtoolsExport on an enclosure assembly
+  wrote 1404 bodies (522 open surface bodies of a vendor STEP skipped), all `as
+  meshed`; five parts matched hand-exported STLs to 0.01 mm in position and Fusion's
+  volumes to 0.06 %. `geometry import --only` (names or globs) picks the regions out of
+  a whole assembly.
+- **foamtools 0.2.0, 7 Dec 2026 (uncommitted; recipe output unchanged, cht-steady
+  0.13.3):** the CLI absorbs layer 0 (`foamtools setup/push/run/watch/status/pull/...`,
+  hosts in `~/.foamtools.yaml`, sweeps queued on the host); parameter sweeps
+  (`foamtools study sweep`, side-by-side `study results`); the Fusion export script
+  (`tools/fusion/FoamtoolsExport`) and `foamtools geometry import/check`. Tried end to
+  end in WSL through a `local: true` host and a stand-in ssh: a 4-case composite_wall
+  sweep, and a 3-case radiating_gap emissivity sweep with the settle watcher (Q within
+  5.5e-8 to 3.9e-7 W of the exact solution at eps_b 0.1, 0.6, 1.0; tolerance 1e-4 W).
+  (The Fusion script is tested against a stand-in for its API; run in Fusion 8 Dec.)
 - **Radiation problems on the Mac, 7 Dec 2026 (0.13.3, v2512):** radiating_gap,
   radiating_channel, reradiating_walls, reradiating_walls_coarse all VERIFIED (gap
   identical to local in every digit; channel ratio 1.00000602, balance 3.81e-3). Cases
@@ -278,8 +374,10 @@ Verification reference values are generated, never typed: in
   (Kuehn & Goldstein), composite_wall_stl. Each has trimmed run data from a 0.4.0
   or earlier Mac run in `tests/data/<problem>_run`. A 13th, buoyant_channel (`open`,
   0.9.0), verified locally and on the Mac; its fixture is from the local v2412 run. A
-  14th, composite_wall_fill (0.10.0), verified in WSL only; fixture from that run.
-- 15th problem: transient_slab (0.11.0), verified in WSL only; fixture from that run.
+  14th, composite_wall_fill (0.10.0), verified in WSL (fixture from that run) and on the
+  Mac (0.13.3, 8 Dec 2026: faces within 1.8e-6 K, heater mean 1.4e-3 K, tolerance 0.01 K).
+- 15th problem: transient_slab (0.11.0), verified in WSL (fixture from that run) and on
+  the Mac (read back 8 Dec 2026: 6.6e-4 K vs 0.01 K, 1.0e-6 W vs 2e-4 W).
 - 18th: reradiating_walls (0.13.0), verified in WSL (fixture from that run) and on the Mac (0.13.3).
 - 19th: reradiating_walls_coarse (0.13.2), verified in WSL (fixture from that run) and on the Mac (0.13.3).
 - 16th and 17th: radiating_gap (0.12.0, verified in WSL; fixture from that run) and
@@ -293,15 +391,17 @@ Verification reference values are generated, never typed: in
   quantities still MOVING (> 0.1 x tolerance over the last write interval); results
   are listed once per case and cached; `foamtools fixture` trims runs for tests.
 
-### Workflow (decided 5 Dec 2026)
+### Workflow (decided 5 Dec 2026; CLI from 7 Dec 2026)
 
-- The user runs `foam.ps1 push/run/watch/pull` in PowerShell; Claude builds, tests,
-  runs small cases locally, reads results and verifies. Don't pursue giving Claude
-  direct access to the Mac (network, shares, watchers) unless the user raises it.
-- `foam.ps1 pull <name>` unpacks into the current folder; give the destination for
-  cases: `.\foam.ps1 pull <name> cases`.
-- To rerun a case already on the Mac: `.\foam.ps1 run <case> './Allclean && ./Allrun'`
-  (push extracts over the old folder without clearing it).
+- The user runs `foamtools push/run/watch/pull` in PowerShell (venv activated:
+  `.venv\Scripts\Activate.ps1`, or `foamtools` isn't found); Claude
+  builds, tests, runs small cases locally, reads results and verifies. Don't pursue
+  giving Claude direct access to the Mac (network, shares, watchers) unless the user
+  raises it.
+- Give cases as paths: `foamtools pull cases\<name>` puts it back where it was
+  (`--to` elsewhere).
+- To rerun a case from scratch: `foamtools run cases\<case> --clean` (with or without
+  pushing it again; a plain `run` refuses a case that holds an earlier run).
 - A run pulled while still going shows "job still running"; verify refuses it.
 
 ### Claude's Linux shell on the PC
@@ -356,7 +456,7 @@ Verification reference values are generated, never typed: in
   2026 by the user adding firewall exceptions ("Allow incoming connections") for
   /Volumes/OpenFOAM-v2512/env/bin/prterun (-> prte) and prted with socketfilterfw.
   If parallel hangs again (e.g. a new OpenFOAM app version), check those first:
-  `foam.ps1 mpitest <decomposed case>` tries settings with a 20 s limit each and
+  `foamtools mpitest <decomposed case>` tries settings with a 20 s limit each and
   prints the firewall state.
 - On the Mac, never start Homebrew bash with the OpenFOAM environment already loaded:
   its DYLD_LIBRARY_PATH includes the app's env/lib, whose libiconv kills bash at
@@ -515,6 +615,6 @@ Verification reference values are generated, never typed: in
 
 - Project work (an electronics enclosure: config, runs, reports) is tracked in
   `CLAUDE.local.md`, git-ignored: no project names or results in this file.
-- Mac runs still to do: composite_wall_fill (0.10.0), heated_cube under 0.10.1;
-  transient_slab ran on the Mac but its result hasn't been read back.
+- No Mac runs outstanding: composite_wall_fill and heated_cube VERIFIED there at 0.13.3,
+  a study queued there, and transient_slab's run read back VERIFIED (8 Dec 2026).
 - Keep this section current when a milestone lands.

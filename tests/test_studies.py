@@ -110,6 +110,17 @@ def test_study_mesh_options_and_overwrite(tmp_path):
               "--offsets", "0,1"],
     )  # fmt: skip
     assert bad.exit_code == 1 and "three" in bad.output
+    rebuilt = runner.invoke(
+        app, ["study", "mesh", str(CAVITY / "case.yaml"), "--out", str(tmp_path),
+              "--offsets", "0,1,2", "--overwrite"],
+    )  # fmt: skip
+    assert rebuilt.exit_code == 0, rebuilt.output
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "heated_cavity_gci_m0",
+        "heated_cavity_gci_m1",
+        "heated_cavity_gci_m2",
+        "study.json",
+    ]  # fmt: skip  (the offset -1 case isn't left behind to be pushed)
 
 
 def test_mesh_size_blocks_is_exact(tmp_path):

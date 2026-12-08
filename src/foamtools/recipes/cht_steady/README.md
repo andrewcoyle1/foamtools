@@ -6,7 +6,7 @@ Steady conjugate heat transfer with `chtMultiRegionSimpleFoam` (OpenFOAM ESI v25
 air and air-solid coupling, verified on six problems (5 Dec 2026). stl mode: one fluid
 region meshed by snappyHexMesh around STL surfaces (as boundaries) and STL solids, 2D
 and 3D, verified on six problems (6 Dec 2026). Runs can stop themselves once their
-outputs settle (`run.convergence.stop_when_settled`, with `foam.ps1 run`), and run
+outputs settle (`run.convergence.stop_when_settled`, with `foamtools run`), and run
 in parallel (`run.parallel`). Meshes refine by `mesh.refinement_offset` and
 `refinement_ratio` (0.7.0), for mesh studies (`foamtools study mesh`). Fluids can
 be open to still ambient air through `open` boundaries (0.9.0, verified on

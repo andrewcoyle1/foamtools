@@ -381,3 +381,56 @@ def test_empty_on_both_sides_or_neither(annulus_raw):
     raw["boundaries"]["sides"]["where"] = {"domain": "z-"}
     raw["boundaries"]["top"] = {"where": {"domain": "z+"}, "condition": {"type": "adiabatic"}}
     assert "z- and z+ must both be empty, or neither" in errors_of(raw)
+
+
+def test_duplicate_key_error_names_the_file(tmp_path):
+    path = tmp_path / "dup.yaml"
+    path.write_text("a: 1\na: 2\n")
+    with pytest.raises(RecipeError, match=r"dup\.yaml.*duplicate key 'a' at line 2"):
+        read_yaml(path)
+
+
+def test_yaml_saved_by_powershell_reads(tmp_path):
+    """PowerShell 5.1: `>` writes UTF-16 with a BOM, Set-Content -Encoding utf8 a UTF-8 BOM."""
+    for encoding in ("utf-16", "utf-8-sig"):
+        path = tmp_path / f"{encoding}.yaml"
+        path.write_bytes("name: café\nn: 2\n".encode(encoding))
+        assert read_yaml(path) == {"name": "café", "n": 2}
+    path = tmp_path / "latin1.yaml"
+    path.write_bytes("name: café\n".encode("latin-1"))
+    with pytest.raises(RecipeError, match="not UTF-8"):
+        read_yaml(path)
+
+
+def test_misshapen_sections_reach_the_schema_not_a_traceback(tmp_path):
+    path = tmp_path / "case.yaml"
+    path.write_text(
+        "foamtools: 1\nrecipe: cht-steady\nname: x\nregions: [a, b]\n"
+        "geometry: { mode: stl, surfaces: [s] }\n"
+    )
+    raw, _ = load_config(path)
+    assert "regions" in errors_of(raw)
+    path.write_text("regions:\n  lid: { stl: 5 }\n")
+    load_config(path)  # the schema says stl must be a string
+
+
+def _celsius(raw, value):
+    condition = raw["boundaries"]["cold_end"]["condition"]
+    del condition["T_K"]
+    condition["T_degC"] = value
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda r: r["boundaries"]["cold_end"]["condition"].update(T_K=float("nan")), "T_K"),
+        (lambda r: r["regions"]["heater"]["heat_sources"][0].update(power_W=float("inf")),
+         "power_W"),
+        (lambda r: _celsius(r, None), "T_degC: a number"),
+        (lambda r: _celsius(r, "hot"), "T_degC: a number"),
+    ],
+)  # fmt: skip
+def test_nan_inf_and_non_numbers_are_rejected(wall_raw, change, message):
+    raw = copy.deepcopy(wall_raw)
+    change(raw)
+    assert message in errors_of(raw)

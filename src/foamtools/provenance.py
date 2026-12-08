@@ -97,4 +97,16 @@ def write_provenance(case_dir: Path, record: dict[str, Any]) -> Path:
 
 def read_provenance(case_dir: Path) -> dict[str, Any]:
     """Read a case's ``foamtools.json``."""
-    return json.loads((case_dir / PROVENANCE_FILE).read_text(encoding="utf-8"))
+    from foamtools.recipes.base import RecipeError  # here: recipes.base imports this module
+
+    path = Path(case_dir) / PROVENANCE_FILE
+    if not path.is_file():
+        raise RecipeError(f"{case_dir}: no {PROVENANCE_FILE}, so not a case foamtools built")
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        raise RecipeError(f"{path}: not readable ({exc})") from None
+    need = ("recipe", "config")
+    if not isinstance(record, dict) or any(k not in record for k in need):
+        raise RecipeError(f"{path}: not a foamtools provenance record")
+    return record

@@ -8,6 +8,7 @@ a generated case is identical for identical inputs.
 from __future__ import annotations
 
 import hashlib
+import math
 import struct
 from collections.abc import Iterable
 from pathlib import Path
@@ -29,8 +30,12 @@ def read_stl(path: Path) -> list[Triangle]:
     """Triangles of an ASCII or binary STL file (all solids in it)."""
     data = Path(path).read_bytes()
     if _is_binary(data):
-        return _read_binary(data, path)
-    return _read_ascii(data.decode("utf-8", errors="replace"), path)
+        tris = _read_binary(data, path)
+    else:
+        tris = _read_ascii(data.decode("utf-8", errors="replace"), path)
+    if not all(math.isfinite(c) for t in tris for v in t for c in v):
+        raise _error(f"{path}: has coordinates that aren't numbers (nan or inf)")
+    return tris
 
 
 def _is_binary(data: bytes) -> bool:
@@ -60,7 +65,10 @@ def _read_ascii(text: str, path: Path) -> list[Triangle]:
         if parts and parts[0] == "vertex":
             if len(parts) != 4:
                 raise _error(f"{path}: malformed vertex line {line.strip()!r}")
-            verts.append((float(parts[1]), float(parts[2]), float(parts[3])))
+            try:
+                verts.append((float(parts[1]), float(parts[2]), float(parts[3])))
+            except ValueError:
+                raise _error(f"{path}: malformed vertex line {line.strip()!r}") from None
     if len(verts) % 3:
         raise _error(f"{path}: vertex count isn't a multiple of 3")
     return [(verts[i], verts[i + 1], verts[i + 2]) for i in range(0, len(verts), 3)]
@@ -290,6 +298,78 @@ def thin_interior_point(tris: list[Triangle], box: tuple[Vertex, Vertex]) -> Ver
                         if inside(tris, tuple(p)):  # type: ignore[arg-type]
                             best = (hi - lo, tuple(p))  # type: ignore[assignment]
     return best[1] if best else None
+
+
+def orient(tris: list[Triangle], name: str, error=_error) -> list[Triangle]:
+    """The triangles turned so neighbours agree (each shared edge run once each way) and
+    every shell faces out of the solid: an outer shell outward, a void's shell (inside
+    another) inward. The surface must be closed and manifold, else ``error(message)``
+    is raised. Deterministic: the same triangles in give the same triangles out."""
+    tol = 1e-8 * max(1e-9, math.dist(*bounds(tris)))
+
+    def key(p):
+        return tuple(round(c / tol) for c in p)
+
+    keys = [tuple(key(p) for p in t) for t in tris]
+    edges: dict[tuple, list[int]] = {}
+    for i, k in enumerate(keys):
+        for j in range(3):
+            a, b = k[j], k[(j + 1) % 3]
+            edges.setdefault((min(a, b), max(a, b)), []).append(i)
+    bad = [e for e, owners in edges.items() if len(owners) != 2]
+    if bad:
+        raise error(
+            f"body '{name}': its mesh isn't a closed surface ({len(bad)} edges not shared "
+            "by exactly two facets)"
+        )
+    flip: list[bool | None] = [None] * len(tris)
+    shell = [0] * len(tris)
+
+    def turned(i):
+        return keys[i] if not flip[i] else (keys[i][0], keys[i][2], keys[i][1])
+
+    def runs(i, a, b):  # does triangle i (as turned) run edge a -> b?
+        k = turned(i)
+        return any(k[j] == a and k[(j + 1) % 3] == b for j in range(3))
+
+    shells = 0
+    for start in range(len(tris)):
+        if flip[start] is not None:
+            continue
+        flip[start], shell[start] = False, shells
+        stack = [start]
+        while stack:
+            i = stack.pop()
+            k = turned(i)
+            for j in range(3):
+                a, b = k[j], k[(j + 1) % 3]
+                for o in edges[(min(a, b), max(a, b))]:
+                    if o == i:
+                        continue
+                    if flip[o] is None:
+                        flip[o], shell[o] = runs(o, a, b), shells  # same way: turn it
+                        stack.append(o)
+                    elif runs(o, a, b):
+                        raise error(f"body '{name}': its mesh can't be oriented")
+        shells += 1
+    out = [(t[0], t[2], t[1]) if f else t for t, f in zip(tris, flip, strict=True)]
+    parts: list[list[int]] = [[] for _ in range(shells)]
+    for i, s in enumerate(shell):
+        parts[s].append(i)
+    if shells == 1:
+        depth = [0]
+    else:  # a shell inside an odd number of others bounds a void: it faces inward
+        meshes = [[out[i] for i in p] for p in parts]
+        depth = [
+            sum(1 for t in range(shells) if t != s and inside(meshes[t], meshes[s][0][0]))
+            for s in range(shells)
+        ]
+    for s, members in enumerate(parts):
+        v = volume([out[i] for i in members])
+        if (v < 0) == (depth[s] % 2 == 0):
+            for i in members:
+                out[i] = (out[i][0], out[i][2], out[i][1])
+    return out
 
 
 def volume(tris: list[Triangle]) -> float:

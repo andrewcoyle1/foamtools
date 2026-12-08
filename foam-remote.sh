@@ -1,9 +1,14 @@
 #!/bin/bash
-# foam-remote.sh - lives on the Mac mini (~/foam-remote.sh).
-# Called over SSH by foam.ps1 on the PC; can also be used directly on the Mac.
+# foam-remote.sh - lives on the run host (the Mac mini: ~/foam-remote.sh; a Linux box or
+# WSL works too). Called by `foamtools push/run/...` (over SSH, or directly for a local
+# host); can also be used directly on the host.
 #
-#   foam-remote.sh run    <case> ["command"]   start a job (default ./Allrun), survives disconnect
-#   foam-remote.sh status <case>               running or not, tail of newest log, Mac memory
+#   foam-remote.sh run    <case> ["command"]   start a job (default ./Allrun, refused if an
+#                                               earlier run's logs are there), survives disconnect
+#   foam-remote.sh queue  <study> [--clean] <case>...  a study's cases one after another
+#                                               (--clean: each Allclean first); status/watch/
+#                                               stop take the study
+#   foam-remote.sh status <case>               running or not, tail of newest log, memory
 #   foam-remote.sh watch  <case> [log]          dashboard redrawn every 0.5 s until the job ends:
 #                                               step, iteration, residuals, T range; log: raw log
 #   foam-remote.sh settled <case>              has every watched output settled? (cases built
@@ -11,18 +16,27 @@
 #   foam-remote.sh mpitest <case>              which Open MPI settings let a parallel run start
 #                                               (needs the case decomposed: processor*)
 #   foam-remote.sh stop   <case>               kill the job and everything it started (incl. mpirun)
-#   foam-remote.sh pack   <case>               reconstructPar if needed, tar results for pulling
+#   foam-remote.sh pack   <case> [-]           reconstructPar if needed, tar results for pulling
+#                                               (-: write the archive to stdout, keep no file)
+#   foam-remote.sh unpack <case>               read a pushed case (tar.gz) from stdin into ~/cases
 #   foam-remote.sh list                        list cases in ~/cases
-#   foam-remote.sh shell                       interactive bash with OpenFOAM loaded, in ~/cases
+#   foam-remote.sh cat    <case> [file [n|all]] a case's files, or one (last n lines); read only
+#   foam-remote.sh shell                      interactive bash with OpenFOAM loaded, in ~/cases
 
 # Use Homebrew's bash (same one the 'of' alias uses), not macOS's old /bin/bash 3.2.
 # SSH commands don't load ~/.zprofile, so Homebrew isn't on PATH - use the full path.
 if [ -z "${FOAM_REEXEC:-}" ] && [ -x /opt/homebrew/bin/bash ] && [ "$BASH" != /opt/homebrew/bin/bash ]; then
     FOAM_REEXEC=1 exec /opt/homebrew/bin/bash "$0" "$@"
 fi
+unset FOAM_REEXEC  # children (jobs, 'shell') decide for themselves
+
+# This script by absolute path: jobs re-run it after cd-ing into a case.
+case "$0" in /* | [A-Za-z]:[/\\]*) SELF=$0 ;; *) SELF=$PWD/$0 ;; esac
 
 CASES="${FOAM_CASES:-$HOME/cases}"
 FOAM_ENV="${FOAM_ENV:-$HOME/of-esi-env.sh}"
+case "$CASES" in /* | [A-Za-z]:[/\\]*) ;; *) CASES=$HOME/$CASES ;; esac  # jobs cd into it
+case "$FOAM_ENV" in /* | [A-Za-z]:[/\\]*) ;; *) FOAM_ENV=$HOME/$FOAM_ENV ;; esac
 FOAM_VOL="${FOAM_VOL:-/Volumes/OpenFOAM-v2512}"
 FOAM_DMG="/Applications/OpenFOAM-v2512.app/Contents/Resources/OpenFOAM-v2512.dmg"
 export BASH_SILENCE_DEPRECATION_WARNING=1
@@ -31,11 +45,13 @@ action="${1:-}"
 name="${2:-}"
 cmd="${3:-./Allrun}"
 
-usage() { sed -n '2,16p' "$0"; exit 1; }
+usage() { sed -n '2,25p' "$0"; exit 1; }
 
 # The OpenFOAM disk image isn't mounted after a reboot or when nobody has opened the app.
+# Only on macOS: elsewhere OpenFOAM is installed normally and FOAM_ENV loads it.
 mountfoam() {
     [ -f "$FOAM_VOL/etc/bashrc" ] && return 0
+    [ -f "$FOAM_DMG" ] || return 0
     echo "Mounting the OpenFOAM disk image..."
     hdiutil attach -quiet -noverify -nobrowse "$FOAM_DMG" 2> /dev/null
     if [ ! -f "$FOAM_VOL/etc/bashrc" ]; then
@@ -45,6 +61,16 @@ mountfoam() {
 }
 
 loadfoam() { mountfoam; source "$FOAM_ENV" > /dev/null; mpi_path; }
+
+# Before starting a job: the script that loads OpenFOAM must exist, or every job dies
+# at its first line with the reason buried in log.remote.
+need_env() {
+    mountfoam
+    [ -f "$FOAM_ENV" ] && return 0
+    echo "No OpenFOAM environment script at $FOAM_ENV: set env: in the host's entry in"
+    echo "~/.foamtools.yaml (on the PC) to the script that loads OpenFOAM on this host."
+    exit 1
+}
 
 # The OpenFOAM app (gerlero/homebrew-openfoam) keeps its MPI Pstream in lib/openmpi,
 # but WM_MPLIB=SYSTEMOPENMPI (in ~/of-esi-env.sh) points the library path at
@@ -60,7 +86,12 @@ mpi_path() {
     fi
 }
 
+# keeps the Mac awake while a job runs; nothing elsewhere
+AWAKE=""
+[ -x /usr/bin/caffeinate ] && AWAKE="/usr/bin/caffeinate -i"
+
 need_case() {
+    case "$name" in ..* | */..* | /*) echo "Bad case name '$name'"; exit 1 ;; esac
     if [ -z "$name" ] || [ ! -d "$CASES/$name" ]; then
         echo "No case '$name' in $CASES. Cases there:"
         ls -1 "$CASES" 2> /dev/null
@@ -69,7 +100,55 @@ need_case() {
     cd "$CASES/$name" || exit 1
 }
 
-is_running() { [ -f .remote.pid ] && kill -0 "$(cat .remote.pid)" 2> /dev/null; }
+# A log an earlier run left (not log.remote, which every job rewrites): Allrun's
+# runApplication skips each step whose log exists, so the old results would stand.
+stale_log() { ls log.* 2> /dev/null | grep -v '^log\.remote$' | head -n 1; }
+
+# A pid file names a live job only if that process also started when the job did
+# (<pidfile>.start): a pid file that came back with a pulled case, or outlived a reboot,
+# can name an unrelated process now, which 'stop' would otherwise kill.
+proc_start() { LC_ALL=C TZ=UTC0 ps -p "$1" -o lstart= 2> /dev/null | tr -s ' '; }
+alive() {  # <pidfile>
+    local pid
+    pid=$(cat "$1" 2> /dev/null) || return 1
+    [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null || return 1
+    [ -f "$1.start" ] && [ "$(proc_start "$pid")" = "$(cat "$1.start")" ]
+}
+write_pid() { echo "$2" > "$1"; proc_start "$2" > "$1.start"; }  # <pidfile> <pid>
+is_running() { alive .remote.pid; }
+queue_running() { alive .queue.pid; }
+# The settle watcher checks only every SETTLE_EVERY s: one left from a stopped run
+# would take the next run's .remote.pid for its own job.
+stop_watcher() {
+    alive .settle.pid && kill "$(cat .settle.pid)" 2> /dev/null
+    rm -f .settle.pid .settle.pid.start
+}
+
+# Start the job (and its settle watcher) in the current case folder, in the background.
+# Sets job_pid. Files copied from Windows lose the executable bit and may have CRLF
+# endings: fixed for All* scripts. Appending (>>) so the settle watcher's note isn't
+# overwritten by the job's own output.
+start_job() {
+    local f
+    for f in All*; do
+        [ -f "$f" ] || continue
+        tr -d '\r' < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+        chmod +x "$f"
+    done
+    stop_watcher
+    : > log.remote
+    nohup $AWAKE "$BASH" "$SELF" job "$name" "$cmd" >> log.remote 2>&1 < /dev/null &
+    job_pid=$!
+    write_pid .remote.pid "$job_pid"
+    if [ -f system/settle ]; then
+        rm -f settle.log .settle.status
+        nohup "$BASH" "$SELF" settle-watch "$name" > /dev/null 2>&1 < /dev/null &
+        write_pid .settle.pid $!
+    fi
+}
+
+# The case a queue is on: the last 'start' line of its queue.log.
+queue_current() { awk '$2 == "start" { c = $3 } END { print c }' queue.log 2> /dev/null; }
 
 killtree() {
     local child
@@ -373,30 +452,99 @@ case "$action" in
             echo "Already running (pid $(cat .remote.pid)). Use 'stop' first."
             exit 1
         fi
-        mountfoam
-        # Files copied from Windows lose the executable bit and may have CRLF endings
-        for f in All*; do
-            [ -f "$f" ] || continue
-            tr -d '\r' < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-            chmod +x "$f"
-        done
-        # caffeinate -i keeps the Mac awake until the job finishes. Appending (>>) so the
-        # settle watcher's note isn't overwritten by the job's own output.
-        : > log.remote
-        nohup /usr/bin/caffeinate -i "$BASH" "$0" job "$name" "$cmd" \
-            >> log.remote 2>&1 < /dev/null &
-        echo $! > .remote.pid
+        if queue_running; then
+            echo "A queue is running in $name (pid $(cat .queue.pid)). Use 'stop' first."
+            exit 1
+        fi
+        case "$name" in */*)
+            if alive "$CASES/${name%%/*}/.queue.pid"; then
+                echo "${name%%/*}'s queue is running and will run $name: stop it first."
+                exit 1
+            fi ;;
+        esac
+        if [ "$cmd" = ./Allrun ] && [ ! -f Allrun ]; then
+            echo "No Allrun in $CASES/$name. A study? Run it by its local folder:"
+            echo "  foamtools run <path to the study folder>"
+            exit 1
+        fi
+        # Only when no command was given: '--command ./Allrun' reuses the old steps.
+        if [ -z "${3:-}" ] && [ -n "$(stale_log)" ]; then
+            echo "$name holds an earlier run ($(stale_log)): Allrun would skip its steps and"
+            echo "leave the old results. Start from scratch:  foamtools run <case> --clean"
+            echo "(or reuse the finished steps:  --command ./Allrun)"
+            exit 1
+        fi
+        need_env
+        start_job
         echo "Started: $cmd"
-        echo "Case:    $CASES/$name   (pid $!, output in log.remote)"
+        echo "Case:    $CASES/$name   (pid $job_pid, output in log.remote)"
         if [ -f system/settle ]; then
-            rm -f settle.log .settle.status
-            nohup "$BASH" "$0" settle-watch "$name" > /dev/null 2>&1 < /dev/null &
             echo "Stops once its outputs settle (progress: settled $name, or settle.log)"
         fi
         ;;
 
+    queue)  # <study> [--clean] <case>...: one after another, in the background
+        need_case
+        shift 2
+        clean=""
+        [ "${1:-}" = --clean ] && { clean=--clean; shift; }
+        [ $# -gt 0 ] || { echo "queue: name the cases to run"; exit 1; }
+        if queue_running; then
+            echo "A queue is already running in $name (pid $(cat .queue.pid)). Use 'stop' first."
+            exit 1
+        fi
+        for c in "$@"; do
+            case "$c" in "" | .* | */* | -*) echo "Bad case name '$c'"; exit 1 ;; esac
+            [ -d "$c" ] || { echo "No case '$c' in $CASES/$name"; exit 1; }
+            ( cd "$c" && ! is_running ) || { echo "$c is running; stop it first."; exit 1; }
+            old=$(cd "$c" && stale_log)
+            if [ -z "$clean" ] && [ -n "$old" ]; then
+                echo "$c holds an earlier run ($old): Allrun would skip its steps and leave"
+                echo "the old results. Start from scratch:  foamtools run <study> --clean"
+                exit 1
+            fi
+        done
+        need_env
+        : > queue.log
+        rm -f .queue.stop
+        nohup $AWAKE "$BASH" "$SELF" queue-run "$name" $clean "$@" >> queue.log 2>&1 < /dev/null &
+        write_pid .queue.pid $!
+        echo "Queued $# cases in $CASES/$name (pid $!, progress in queue.log):"
+        printf '  %s\n' "$@"
+        ;;
+
+    queue-run)  # internal: started by queue
+        need_case
+        study=$name
+        shift 2
+        cmd=./Allrun
+        [ "${1:-}" = --clean ] && { cmd="./Allclean && ./Allrun"; shift; }
+        for c in "$@"; do
+            [ -f "${CASES:?}/${study:?}/.queue.stop" ] && break  # 'stop' was asked
+            cd "${CASES:?}/${study:?}/$c" || continue
+            name="$study/$c"
+            if is_running; then  # started by hand meanwhile: leave it alone
+                echo "$(date +%T) skip $c: already running"
+                continue
+            fi
+            echo "$(date +%T) start $c"
+            start_job
+            wait "$job_pid"
+            echo "$(date +%T) done $c: $(grep -v '^foam-remote:' log.remote | tail -n 1)"
+        done
+        echo "$(date +%T) queue finished"
+        rm -f "${CASES:?}/${study:?}/.queue.pid" "${CASES:?}/${study:?}/.queue.pid.start"
+        ;;
+
     status)
         need_case
+        if [ -f queue.log ]; then
+            if queue_running; then echo "QUEUE RUNNING (pid $(cat .queue.pid))"; else echo "QUEUE NOT RUNNING"; fi
+            echo "--- queue.log ---"
+            tail -n 15 queue.log
+            current=$(queue_current)
+            [ -n "$current" ] && [ -d "$current" ] && cd "$current" && echo "=== $current ==="
+        fi
         if is_running; then echo "RUNNING (pid $(cat .remote.pid))"; else echo "NOT RUNNING"; fi
         latest=$(ls -t log.* 2> /dev/null | head -1)
         if [ -n "$latest" ]; then
@@ -405,11 +553,36 @@ case "$action" in
         fi
         [ -f settle.log ] && echo "--- settle.log ---" && tail -n 1 settle.log
         echo "---"
-        top -l 1 | grep PhysMem
+        if [ "$(uname)" = Darwin ]; then top -l 1 | grep PhysMem; else free -h | head -n 2; fi
         ;;
 
     watch)
         need_case
+        # A study run by 'queue': watch each case in turn while the queue runs.
+        if [ -f queue.log ]; then
+            study=$name
+            trap 'printf "\033[?25h\n(stopped watching; the queue carries on)\n"; exit 0' INT TERM HUP
+            while :; do
+                current=$(queue_current)
+                if [ -n "$current" ] && [ -d "$CASES/$study/$current" ]; then
+                    if [ "$cmd" = log ]; then
+                        "$BASH" "$SELF" watch "$study/$current" log
+                    else
+                        ( cd "$CASES/$study/$current" && name="$study/$current" && dashboard )
+                    fi
+                fi
+                # the next case starts as soon as this one ends; give the queue a moment
+                for i in 1 2 3; do
+                    [ "$(queue_current)" != "$current" ] && break
+                    sleep 1
+                done
+                [ "$(queue_current)" != "$current" ] && continue
+                queue_running || break
+            done
+            echo "=== queue ==="
+            tail -n 4 queue.log
+            exit 0
+        fi
         # Ctrl+C stops watching only: the job was started under nohup in another session.
         if [ "$cmd" != log ]; then dashboard; exit 0; fi
         # 'watch <case> log': the raw stream. Follow the newest log.* (Allrun writes one
@@ -475,34 +648,127 @@ case "$action" in
 
     stop)
         need_case
+        if queue_running; then
+            touch .queue.stop  # first: the queue must not start another case
+            killtree "$(cat .queue.pid)"
+            current=$(queue_current)
+            [ -n "$current" ] && [ -d "$current" ] && (cd "$current" && stop_watcher)
+            echo "Stopped the queue (and its current case)."
+            echo "$(date +%T) stopped" >> queue.log
+            rm -f .queue.pid .queue.pid.start
+            exit 0
+        fi
         if is_running; then
             killtree "$(cat .remote.pid)"
             echo "Stopped."
         else
             echo "Not running."
         fi
-        rm -f .remote.pid
+        stop_watcher
+        rm -f .remote.pid .remote.pid.start
         ;;
 
     pack)
         need_case
-        is_running && echo "Note: job still running - packing its current state."
+        # With '-' the archive goes to stdout, so every message goes to stderr.
+        out=1; [ "$cmd" = - ] && out=2
+        busy=""
+        { queue_running || is_running; } && busy=1
+        [ -n "$busy" ] && echo "Note: job still running - packing its current state." >&$out
         # Allrun reconstructs a finished parallel run itself; this catches one that was
         # stopped or is still going. Multi-region cases (regionProperties) need -allRegions.
-        if [ -d processor0 ]; then
-            echo "Reconstructing parallel results..."
+        # A study: each of its cases.
+        for d in . */; do
+            [ -d "$d/processor0" ] || continue
+            echo "Reconstructing parallel results in $name/${d%/}..." >&$out
             regions=""
-            [ -f constant/regionProperties ] && regions=-allRegions
-            loadfoam && reconstructPar $regions -newTimes > log.reconstructPar.remote 2>&1 \
-                || echo "reconstructPar failed - see log.reconstructPar.remote"
-        fi
+            [ -f "$d/constant/regionProperties" ] && regions=-allRegions
+            ( loadfoam > /dev/null && cd "$d" && reconstructPar $regions -newTimes \
+                > log.reconstructPar.remote 2>&1 ) \
+                || echo "reconstructPar failed - see log.reconstructPar.remote" >&$out
+        done
         cd "$CASES" || exit 1
-        tar -czf "$name-results.tgz" --exclude 'processor*' "$name"
+        # pid files name processes on this host only: never ship them
+        excl=(--exclude 'processor*' --exclude '.remote.pid*' --exclude '.queue.pid*'
+              --exclude '.settle.pid*')
+        if [ "$cmd" = - ]; then
+            tar -czf - "${excl[@]}" "$name"
+            rc=$?
+            [ "$rc" = 1 ] && [ -n "$busy" ] && rc=0  # files changed while read: still good
+            exit "$rc"
+        fi
+        tar -czf "$name-results.tgz" "${excl[@]}" "$name"
         echo "Packed $CASES/$name-results.tgz ($(du -h "$name-results.tgz" | cut -f1))"
         ;;
 
+    unpack)  # a case or study pushed as tar.gz on stdin
+        # Replaces the folder: unpacking over an earlier run left its logs, so Allrun's
+        # runApplication skipped every step and the old results came back as new. The
+        # old folder is kept as <name>.previous (replacing an older one), as pull does.
+        case "$name" in "" | .* | */* | /*) echo "Bad case name '$name'"; exit 1 ;; esac
+        mkdir -p "$CASES" && cd "$CASES" || exit 1
+        busy=""
+        for d in "$name" "$name"/*/; do  # the case, or the study and each of its cases
+            [ -d "$d" ] || continue
+            if (cd "$d" && { is_running || queue_running; }); then busy=${d%/}; break; fi
+        done
+        if [ -n "$busy" ]; then
+            cat > /dev/null
+            echo "$busy is running; stop it first."
+            exit 1
+        fi
+        staging=".$name.pushing"
+        rm -rf "${CASES:?}/${staging:?}"
+        mkdir "$staging" || exit 1
+        if ! tar -xzf - -C "$staging" || [ ! -d "$staging/$name" ]; then
+            rm -rf "${CASES:?}/${staging:?}"
+            echo "The archive held no folder '$name'"
+            exit 1
+        fi
+        if [ -d "$name" ]; then
+            rm -rf "${CASES:?}/${name:?}.previous"
+            mv "$name" "$name.previous" || exit 1
+            echo "Kept the old $CASES/$name as $name.previous"
+        fi
+        mv "$staging/$name" "$name" && rm -rf "${CASES:?}/${staging:?}"
+        echo "Unpacked $CASES/$name"
+        ;;
+
     list)
-        ls -1 "$CASES" 2> /dev/null | grep -v -- '-results.tgz$'
+        ls -1 "$CASES" 2> /dev/null | grep -v -e '-results.tgz$' -e '\.previous$' || true
+        ;;
+
+    cat)  # <case> [file [lines|all]]: the case's files, or one of them; reads only
+        need_case
+        f="${3:-}"
+        if [ -z "$f" ]; then
+            find . -name 'processor*' -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort
+            n=$(ls -d processor* 2> /dev/null | wc -l | tr -d ' ')
+            [ "$n" -gt 0 ] && echo "($n processor folders, not listed)"
+            exit 0
+        fi
+        case "/$f/" in
+            //* | */../*) echo "Bad file name '$f': give a file inside the case"; exit 1 ;;
+        esac
+        if [ ! -f "$f" ]; then
+            echo "No file '$f' in $CASES/$name"
+            exit 2
+        fi
+        if [ -s "$f" ] && ! grep -Iq '' -- "$f"; then
+            echo "$f: a binary file ($(wc -c < "$f" | tr -d ' ') bytes)"
+            exit 1
+        fi
+        lines="${4:-}"
+        size=$(wc -c < "$f" | tr -d ' ')
+        if [ -z "$lines" ] && [ "$size" -gt 1048576 ]; then
+            echo "($f is $((size / 1048576)) MB: its last 200 lines; --tail N for more, --all for all)" >&2
+            lines=200
+        fi
+        case "$lines" in
+            "" | all) cat -- "$f" ;;
+            *[!0-9]*) echo "Bad line count '$lines'"; exit 1 ;;
+            *) tail -n "$lines" -- "$f" ;;
+        esac
         ;;
 
     shell)
@@ -513,7 +779,8 @@ case "$action" in
         rc="$HOME/.foam-shellrc"
         printf '%s\n' "source \"$FOAM_ENV\" > /dev/null; mpi_path" \
             'echo "OpenFOAM $WM_PROJECT_VERSION loaded ($BASH) - type exit to leave."' > "$rc"
-        exec "$BASH" --rcfile "$rc" -i
+        "$BASH" --rcfile "$rc" -i
+        exit 0
         ;;
 
     *)

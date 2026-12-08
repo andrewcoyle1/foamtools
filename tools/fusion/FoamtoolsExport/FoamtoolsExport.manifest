@@ -1,0 +1,12 @@
+{
+	"autodeskProduct":	"Fusion",
+	"type":	"script",
+	"id":	"0c7f0b8e-5a41-4f7e-9a39-2f0de6b0a8a1",
+	"author":	"foamtools",
+	"description":	{
+		"":	"Export every visible solid body as its own STL (metres) for foamtools, with a manifest."
+	},
+	"version":	"1",
+	"supportedOS":	"windows|mac",
+	"editEnabled":	true
+}

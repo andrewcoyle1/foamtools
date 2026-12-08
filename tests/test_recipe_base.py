@@ -101,11 +101,22 @@ def test_existing_directory_is_refused_without_overwrite(tmp_path):
 
 def test_overwrite_replaces_old_case(tmp_path):
     target = tmp_path / "c"
-    target.mkdir()
+    DummyRecipe().generate({"name": "a", "power_W": 1}, target, git=FIXED_GIT)
     (target / "stale").write_text("x")
     DummyRecipe().generate({"name": "a", "power_W": 1}, target, overwrite=True, git=FIXED_GIT)
     assert not (target / "stale").exists()
     assert (target / PROVENANCE_FILE).exists()
+
+
+def test_overwrite_wont_delete_a_folder_foamtools_didnt_build(tmp_path):
+    target = tmp_path / "c"
+    target.mkdir()
+    (target / "thesis.docx").write_text("x")
+    with pytest.raises(RecipeError, match="isn't a case foamtools built"):
+        DummyRecipe().generate({"name": "a", "power_W": 1}, target, overwrite=True, git=FIXED_GIT)
+    assert (target / "thesis.docx").exists()
+    (target / "thesis.docx").unlink()  # an empty folder is fine
+    DummyRecipe().generate({"name": "a", "power_W": 1}, target, overwrite=True, git=FIXED_GIT)
 
 
 def test_failed_build_leaves_nothing_behind(tmp_path):

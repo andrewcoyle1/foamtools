@@ -96,7 +96,7 @@ Rules for `build()`:
 ## 4. Building a new recipe, step by step
 
 1. **Pick the base tutorial.** Find the closest v2512 tutorial for the physics. Note
-   its exact path and confirm it runs unmodified on the Mac (`foam.ps1` it as is). If
+   its exact path and confirm it runs unmodified on the Mac (`foamtools push` and `run` it as is). If
    the tutorial doesn't run, choose another; never debug a template you haven't seen
    work.
 2. **Transcribe it into `template.py`** (or copy files into `template/`) and strip

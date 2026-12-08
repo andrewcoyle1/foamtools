@@ -31,7 +31,11 @@ def evaluate(expression: str, values: dict[str, float]) -> float:
     def walk(node: ast.AST) -> float:
         if isinstance(node, ast.Expression):
             return walk(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, (int, float))
+            and not isinstance(node.value, bool)
+        ):
             return float(node.value)
         if isinstance(node, ast.Name):
             if node.id not in values:
@@ -47,7 +51,10 @@ def evaluate(expression: str, values: dict[str, float]) -> float:
         tree = ast.parse(str(expression), mode="eval")
     except SyntaxError:
         raise RecipeError(f"measure: can't parse {expression!r}") from None
-    return walk(tree)
+    try:
+        return walk(tree)
+    except ZeroDivisionError:
+        return float("nan")  # e.g. a ratio of heat flows that are both still 0: fails
 
 
 # A quantity has settled when it moved by at most this fraction of its tolerance over
@@ -92,8 +99,17 @@ def compare(
     """One Check per quantity in ``expected['quantities']``. ``earlier`` holds output
     values one write interval before the end; a quantity whose outputs all have one
     gets its drift."""
+    quantities = expected.get("quantities") if isinstance(expected, dict) else None
+    if not isinstance(quantities, dict) or not quantities:
+        raise RecipeError("expected.yaml: no quantities (rerun analytic.py --write)")
+    if not isinstance(measure, dict):
+        raise RecipeError("measure.yaml: a mapping of quantity -> expression")
     checks = []
-    for name, entry in expected["quantities"].items():
+    for name, entry in quantities.items():
+        if not isinstance(entry, dict) or any(
+            k not in entry for k in ("value", "unit", "tolerance")
+        ):
+            raise RecipeError(f"expected.yaml: quantities.{name} needs value, unit, tolerance")
         if name not in measure:
             raise RecipeError(f"measure.yaml: no measurement for {name!r}")
         checks.append(

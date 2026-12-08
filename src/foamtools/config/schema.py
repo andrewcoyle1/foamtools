@@ -34,7 +34,8 @@ Fraction01 = Annotated[float, Field(ge=0.0, le=1.0)]
 
 
 class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # nan and inf are never physical here (YAML spells them .nan and .inf)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 def normalise_temperature(data: Any, stem: str, *, required: bool) -> Any:
@@ -46,7 +47,10 @@ def normalise_temperature(data: Any, stem: str, *, required: bool) -> Any:
         raise ValueError(f"give {k_key} or {c_key}, not both")
     if c_key in data:
         data = dict(data)
-        data[k_key] = float(data.pop(c_key)) + ZERO_CELSIUS_K
+        value = data.pop(c_key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{c_key}: a number, not {value!r}")
+        data[k_key] = float(value) + ZERO_CELSIUS_K
     if required and k_key not in data:
         raise ValueError(f"{k_key} (or {c_key}) is required")
     return data

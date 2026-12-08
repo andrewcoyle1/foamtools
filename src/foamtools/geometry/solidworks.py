@@ -1,0 +1,298 @@
+"""Export the part or assembly open in SOLIDWORKS: one STL per visible solid body, in
+metres, in the assembly's coordinates, plus cad_export.json for ``geometry import``.
+
+Talks to a running SOLIDWORKS over COM (pywin32: ``pip install -e .[solidworks]``).
+Nothing in SOLIDWORKS is changed or saved; lightweight components are resolved in the
+session so their bodies can be read.
+
+API names used, checked against the SOLIDWORKS API Help 2026 (help.solidworks.com):
+ProgID SldWorks.Application; ISldWorks.ActiveDoc; IModelDoc2.GetType (swDocumentTypes_e:
+part 1, assembly 2), IModelDoc2.GetTitle; IAssemblyDoc.GetComponents(ToplevelOnly),
+ResolveAllLightWeightComponents(WarnUser); IComponent2.Name2, IsHidden(ConsiderSuppressed),
+GetBodies3(BodyType, out BodiesInfo), Transform2; IPartDoc.GetBodies2(BodyType,
+VisibleOnly); swBodyType_e swSolidBody 0; IBody2.Name, Visible, GetType, Copy2
+(PreserveFaceIDs), ApplyTransform(MathTransform), GetMassProperties(Density) ->
+[CoMx, CoMy, CoMz, Volume, ...], GetFaces, GetTessellation(FaceList); ITessellation
+NeedFaceFacetMap, ImprovedQuality, MatchType (swTesselationMatchFacetTopology 0:
+"matching facet vertices across a common edge"), CurveChordTolerance,
+SurfacePlaneTolerance, Tessellate, GetFaceFacets(face), GetFacetFins(facet),
+GetFinVertices(fin), GetVertexPoint(vertex). The API works in metres whatever the
+document's units.
+
+Not documented: whether a body from GetBodies3 is in its component's or the assembly's
+space. Each body is copied and moved by its component's Transform2, as the API's
+"Combine Assembly Components into Part" example does. The centre-of-mass check below
+compares the mesh with that moved copy, so it catches facets that don't belong to the
+body, not a transform applied twice; the placement itself was checked on a real
+assembly instead (8 Dec 2026: lid, gasket and tray boxes equal to a Fusion export's to
+0.001 mm after one rigid move between the two models' frames). Nor is the order of a
+facet's fins documented: each body's triangles are oriented from their shared edges
+(stl.orient: outward, a void's shell inward) and must form a closed surface.
+
+Found on the first real run (SOLIDWORKS 2026 SP4.1, 8 Dec 2026): GetTessellation needs
+an empty VARIANT, not None; and ISldWorks.CommandInProgress (in the installed type
+library) set while reading facets makes them ~7x faster in a SOLIDWORKS with a window,
+with the same triangles. It is put back as it was afterwards.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from fnmatch import fnmatchcase
+
+from foamtools.geometry.cadexport import Export, Tri, box_of, centroid
+from foamtools.geometry.stl import orient as _orient
+from foamtools.recipes.base import RecipeError
+
+PROGID = "SldWorks.Application"
+DOC_PART, DOC_ASSEMBLY = 1, 2  # swDocumentTypes_e
+SOLID_BODY = 0  # swBodyType_e.swSolidBody
+MATCH_FACET_TOPOLOGY = 0  # swTesselationMatchType_e (sic)
+
+
+class BadMesh(RecipeError):
+    """A flaw in one body's own mesh (open, non-manifold, degenerate): an export of
+    several bodies leaves that body out and says why, rather than stopping."""
+
+
+def _call(obj, name, *args):
+    """A COM method with late binding: pywin32 may already have fetched a no-argument
+    method's value as if it were a property."""
+    attr = getattr(obj, name)
+    if args or callable(attr):
+        return attr(*args)
+    return attr
+
+
+def _empty():
+    """An empty VARIANT, the API examples' `Empty` (all faces): None goes over COM as a
+    null, and SOLIDWORKS 2026's GetTessellation throws on it (found on a real run)."""
+    try:
+        import pythoncom
+        from win32com.client import VARIANT
+    except ImportError:  # the tests' stand-in API
+        return None
+    return VARIANT(pythoncom.VT_EMPTY, None)
+
+
+def connect():
+    """The running SOLIDWORKS (ISldWorks)."""
+    try:
+        import pythoncom  # noqa: F401
+        import win32com.client
+    except ImportError:
+        raise RecipeError("needs pywin32 (Windows): pip install -e .[solidworks]") from None
+    try:
+        app = win32com.client.GetActiveObject(PROGID)
+    except Exception:  # pywintypes.com_error: not running
+        raise RecipeError(
+            "SOLIDWORKS isn't running (or isn't reachable): open the part or assembly in "
+            "SOLIDWORKS, then try again"
+        ) from None
+    try:  # early binding (makepy): methods stay methods, out arguments come back
+        return win32com.client.gencache.EnsureDispatch(app)
+    except Exception:
+        return app
+
+
+def _base_name(component_name: str) -> str:
+    """'sub-1/Heatsink lid-2' -> 'Heatsink lid': the component's part, without the
+    subassembly path and instance number."""
+    leaf = component_name.split("/")[-1]
+    return re.sub(r"-\d+$", "", leaf)
+
+
+def _bodies3(comp):
+    """IComponent2.GetBodies3(swSolidBody, out BodiesInfo): early binding returns
+    (bodies, info); late binding needs a by-reference VARIANT for the out argument."""
+    try:
+        return _call(comp, "GetBodies3", SOLID_BODY, None)
+    except Exception:
+        import pythoncom
+        import win32com.client
+
+        out = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+        return _call(comp, "GetBodies3", SOLID_BODY, out)
+
+
+def bodies(doc):
+    """(body, transform or None, owner label, default name) for every solid body, and
+    the list of what was left out (hidden, suppressed, not solid)."""
+    found, skipped = [], []
+    kind = _call(doc, "GetType")
+    if kind == DOC_PART:
+        title = _call(doc, "GetTitle")
+        for body in _call(doc, "GetBodies2", SOLID_BODY, False) or ():
+            name = body.Name
+            if not body.Visible:
+                skipped.append(f"{name} (hidden)")
+                continue
+            found.append((body, None, "", name))
+        return found, skipped, title
+    if kind != DOC_ASSEMBLY:
+        raise RecipeError("the active SOLIDWORKS document isn't a part or an assembly")
+    title = _call(doc, "GetTitle")
+    _call(doc, "ResolveAllLightWeightComponents", False)
+    for comp in _call(doc, "GetComponents", False) or ():
+        cname = comp.Name2
+        if _call(comp, "IsHidden", True):
+            skipped.append(f"{cname} (hidden or suppressed)")
+            continue
+        got = _bodies3(comp)
+        solids = (
+            got[0]
+            if isinstance(got, tuple) and len(got) == 2 and isinstance(got[0], tuple)
+            else got
+        )
+        solids = [b for b in (solids or ()) if b is not None]
+        visible = []
+        for body in solids:
+            if not body.Visible:
+                skipped.append(f"{cname}/{body.Name} (hidden body)")
+            else:
+                visible.append(body)
+        part = _base_name(cname)
+        for body in visible:
+            name = part if len(visible) == 1 else f"{part} {body.Name}"
+            found.append((body, comp.Transform2, cname, name))
+    return found, skipped, title
+
+
+def _facets(body, tolerance_m: float | None) -> list[Tri]:
+    """The body's triangles, as the API's 'Tessellate a Body' example reads them."""
+    tess = _call(body, "GetTessellation", _empty())
+    if tess is None:
+        raise BadMesh(f"body '{body.Name}': SOLIDWORKS returned no tessellation")
+    tess.NeedFaceFacetMap = True
+    tess.ImprovedQuality = True
+    tess.MatchType = MATCH_FACET_TOPOLOGY
+    if tolerance_m is not None:
+        tess.CurveChordTolerance = tolerance_m
+        tess.SurfacePlaneTolerance = tolerance_m
+    if not _call(tess, "Tessellate"):
+        raise BadMesh(f"body '{body.Name}': SOLIDWORKS couldn't tessellate it")
+    points: dict[int, tuple[float, float, float]] = {}
+
+    def point(v: int) -> tuple[float, float, float]:
+        if v not in points:
+            x, y, z = _call(tess, "GetVertexPoint", v)
+            points[v] = (float(x), float(y), float(z))
+        return points[v]
+
+    tris: list[Tri] = []
+    for face in _call(body, "GetFaces") or ():
+        for facet in _call(tess, "GetFaceFacets", face) or ():
+            fins = list(_call(tess, "GetFacetFins", facet) or ())
+            if len(fins) != 3:
+                raise BadMesh(f"body '{body.Name}': a facet with {len(fins)} fins")
+            ends = [tuple(_call(tess, "GetFinVertices", f)) for f in fins]
+            tris.append(_chain(ends, body.Name, point))
+    return tris
+
+
+def _chain(ends, name, point) -> Tri:
+    """A triangle from its three fins (vertex pairs), however they are ordered."""
+    a, b = ends[0]
+    nxt = next((e for e in ends[1:] if b in e), None)
+    if nxt is None:
+        raise BadMesh(f"body '{name}': a facet whose fins don't form a triangle")
+    c = nxt[1] if nxt[0] == b else nxt[0]
+    if len({a, b, c}) != 3:
+        raise BadMesh(f"body '{name}': a degenerate facet")
+    return point(a), point(b), point(c)
+
+
+def orient(tris: list[Tri], name: str) -> list[Tri]:
+    """:func:`foamtools.geometry.stl.orient`, raising BadMesh (the body is left out)."""
+    return _orient(tris, name, error=BadMesh)
+
+
+def _read_body(body, xform, name: str, tol_m: float | None):
+    """(the body in the assembly's space, how it got there, its triangles, its mass
+    properties)."""
+    work = body
+    placement = "as in the part"
+    if xform is not None:
+        work = _call(body, "Copy2", False)
+        if work is None or not _call(work, "ApplyTransform", xform):
+            raise RecipeError(f"body '{name}': couldn't move it into the assembly's space")
+        placement = "component transform applied"
+    tris = orient(_facets(work, tol_m), name)
+    props = _call(work, "GetMassProperties", 1.0)
+    if props is None or len(props) < 4:
+        raise RecipeError(f"body '{name}': SOLIDWORKS gave no mass properties")
+    return work, placement, tris, props
+
+
+def export(
+    out,
+    *,
+    app=None,
+    only: tuple[str, ...] = (),
+    tolerance_mm: float | None = None,
+    progress=None,
+):
+    """Mesh and check every visible solid body (or those whose names match ``only``),
+    then write them and the manifest to ``out``. Returns the Export."""
+    app = app if app is not None else connect()
+    try:
+        doc = app.ActiveDoc
+        if doc is None:
+            raise RecipeError("SOLIDWORKS has no document open: open the part or assembly")
+        found, skipped, title = bodies(doc)
+    except RecipeError:
+        raise
+    except Exception as exc:  # noqa: BLE001  (a COM error: SOLIDWORKS closed or busy)
+        raise RecipeError(f"SOLIDWORKS failed while listing the bodies ({exc})") from None
+    exp = Export(source="solidworks", document=str(title), tolerance_mm=tolerance_mm,
+                 skipped=list(skipped))  # fmt: skip
+    names = [exp.name_for(name, owner) for _, _, owner, name in found]
+    unmatched = [o for o in only if not any(fnmatchcase(n, o) for n in names)]
+    if unmatched:
+        shown = ", ".join(sorted(names)[:30]) + (" ..." if len(names) > 30 else "")
+        raise RecipeError(f"--only {', '.join(unmatched)}: matches no body (bodies: {shown})")
+    if tolerance_mm is not None and not tolerance_mm > 0:
+        raise RecipeError(f"--tolerance-mm {tolerance_mm}: give a length above 0")
+    tol_m = tolerance_mm / 1000.0 if tolerance_mm is not None else None
+    todo = [(f, n) for f, n in zip(found, names, strict=True)
+            if not only or any(fnmatchcase(n, o) for o in only)]  # fmt: skip
+    # every facet is a call into SOLIDWORKS: with CommandInProgress set they run ~7x
+    # faster in a SOLIDWORKS with a window (8.3 -> 1.2 ms a triangle, SOLIDWORKS 2026)
+    was = getattr(app, "CommandInProgress", False)
+    app.CommandInProgress = True
+    try:
+        for k, ((body, xform, owner, _), name) in enumerate(todo, 1):
+            if progress:
+                progress(k, len(todo), name)
+            try:
+                work, placement, tris, props = _read_body(body, xform, name, tol_m)
+            except BadMesh as exc:  # e.g. an imported body whose faces overlap
+                exp.skipped.append(f"{name} ({str(exc).split(': ', 1)[-1]})")
+                continue
+            except RecipeError:
+                raise
+            except Exception as exc:  # noqa: BLE001  (a COM error, or None from SOLIDWORKS)
+                raise RecipeError(
+                    f"body '{name}': SOLIDWORKS failed while reading it ({exc}); nothing "
+                    "was written"
+                ) from None
+            com, vol = (props[0], props[1], props[2]), props[3]
+            c = centroid(tris)
+            lo, hi = box_of(tris)
+            tol = max(1e-2 * math.dist(lo, hi), 1e-6)
+            if c is None or math.dist(c, com) > tol:
+                raise RecipeError(
+                    f"body '{name}': its mesh's centre of mass {c} isn't the body's {com} (m); "
+                    "nothing was written"
+                )
+            exp.bodies.append({
+                "file": f"{name}.stl", "name": name, "body": body.Name, "occurrence": owner,
+                "triangles": len(tris), "volume_m3": float(vol), "bounds_m": [lo, hi],
+                "placement": placement,
+            })  # fmt: skip
+            exp.meshes.append((f"{name}.stl", name, tris))
+    finally:
+        app.CommandInProgress = was
+    exp.write(out)
+    return exp

@@ -18,6 +18,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,15 +69,21 @@ def build_study(
     recipe = get_recipe(str(raw.get("recipe")))
     base_cfg = recipe.validate(raw)
     folder = study_dir(out, base_cfg.name)  # type: ignore[attr-defined]
-    if folder.exists() and not overwrite:
-        raise RecipeError(f"{folder} already exists; pass --overwrite to rebuild the study")
-    cases: dict[str, str] = {}
+    variants: dict[int, dict[str, Any]] = {}
     for k in sorted(offsets):
         variant = {**raw, "mesh": {**raw.get("mesh", {}), "refinement_offset": k,
                                    "refinement_ratio": ratio}}  # fmt: skip
-        name = case_name(base_cfg.name, k)  # type: ignore[attr-defined]
-        recipe.generate(variant, folder / name, overwrite=overwrite, git=git, base_dir=base_dir)
-        cases[str(k)] = name
+        try:
+            recipe.validate(variant)  # every mesh before any is written
+        except RecipeError as exc:
+            raise RecipeError(f"offset {k}:\n{exc}") from None
+        variants[k] = variant
+    cases = {str(k): case_name(base_cfg.name, k) for k in variants}  # type: ignore[attr-defined]
+    prepare_folder(folder, list(cases.values()), overwrite, "study")
+    for k, variant in variants.items():
+        recipe.generate(
+            variant, folder / cases[str(k)], overwrite=overwrite, git=git, base_dir=base_dir
+        )
     record = {
         "kind": "mesh",
         "config": Path(config_path).as_posix(),
@@ -96,8 +103,52 @@ def build_study(
 def read_study(folder: Path) -> dict[str, Any]:
     path = Path(folder) / STUDY_FILE
     if not path.is_file():
-        raise RecipeError(f"{folder}: no {STUDY_FILE} (build it with foamtools study mesh)")
-    return json.loads(path.read_text(encoding="utf-8"))
+        raise RecipeError(
+            f"{folder}: no {STUDY_FILE} (build it with foamtools study mesh or study sweep)"
+        )
+    try:
+        study = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        raise RecipeError(f"{path}: not readable ({exc}); rebuild the study") from None
+    sweep = isinstance(study, dict) and study.get("kind") == "sweep"
+    need = ("cases",) if sweep else ("cases", "offsets", "ratio")
+    if not isinstance(study, dict) or any(k not in study for k in need):
+        raise RecipeError(f"{path}: not a foamtools study file; rebuild the study")
+    if sweep and not (
+        isinstance(study["cases"], list)
+        and all(
+            isinstance(c, dict) and isinstance(c.get("name"), str)
+            and isinstance(c.get("settings"), dict)
+            for c in study["cases"]
+        )
+    ):  # fmt: skip
+        raise RecipeError(f"{path}: a sweep case without a name or settings; rebuild the study")
+    return study
+
+
+def prepare_folder(folder: Path, names: list[str], overwrite: bool, what: str) -> None:
+    """Make way for a study's cases in ``folder``: refuse an existing one unless
+    ``overwrite``; then drop its old study.json and the cases it listed that the new
+    study doesn't have (they would be pushed with it), so a failed rebuild leaves no
+    study.json describing other cases. Cases being rebuilt are replaced by generate."""
+    folder = Path(folder)
+    if not folder.exists():
+        return
+    if not overwrite:
+        raise RecipeError(f"{folder} already exists; pass --overwrite to rebuild the {what}")
+    if not folder.is_dir():
+        raise RecipeError(f"{folder} is a file, not a study folder")
+    try:
+        from foamtools.studies.sweep import case_names
+
+        old = case_names(read_study(folder))
+    except (RecipeError, KeyError, TypeError, AttributeError):
+        old = []
+    for name in old:
+        case = folder / name
+        if name not in names and "/" not in name and (case / "foamtools.json").is_file():
+            shutil.rmtree(case)
+    (folder / STUDY_FILE).unlink(missing_ok=True)
 
 
 # -- mesh size --------------------------------------------------------------------------

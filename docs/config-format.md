@@ -19,9 +19,10 @@ with a message, what it can't build yet:
 | serial and parallel solving (`run.parallel`) | parallel meshing |
 | contact resistance between solids, blocks and stl mode | |
 | stl cases with solids only (no air) | |
-| `run.convergence.stop_when_settled` (needs runs started with `foam.ps1 run`) | |
+| `run.convergence.stop_when_settled` (needs runs started with `foamtools run`) | |
 | `run.transient` for solid-only cases (0.11.0) | `run.transient` with a fluid region |
 | `mesh.refinement_offset`, `mesh.refinement_ratio`; mesh studies (`foamtools study mesh`, `study results`) | |
+| parameter sweeps (`foamtools study sweep`; foamtools 0.2.0) | |
 | stl mode: solids without an STL (`point_inside_m`; 0.10.0), `mesh.max_cells` (0.10.0) | refinement levels on a solid without an STL |
 
 A config describes one case: what the regions are, what they're made of, how they
@@ -296,15 +297,15 @@ from one iteration to the next: they're judged on their means instead (the means
 the window's two halves differ by less than `Q_W`; 0.13.3).
 
 The case gets `system/settle`, the list of watched output files and limits. The check
-runs outside OpenFOAM: `foam.ps1 run` starts a watcher beside the job on the Mac that
+runs outside OpenFOAM: `foamtools run` starts a watcher beside the job on the host that
 checks every 10 s and, once everything has settled, sets `stopAt writeNow` in
 `controlDict`; OpenFOAM picks that up about 5 s later, writes and ends normally. A bare
 `./Allrun` runs to `iterations`. Outputs on stl interfaces aren't watched (each
 region's T max and mean are), nor are values a condition fixes (T on a fixed-temperature
 boundary, Q through an adiabatic one; an adiabatic wall of a radiating fluid is
 watched, its heat settles to zero slowly). Outputs on stl domain faces are watched if
-their patch exists after meshing (0.13.3; before, not at all). `foam.ps1 settled
-<case>` reports progress; after updating foamtools run `.\foam.ps1 setup`, as an older
+their patch exists after meshing (0.13.3; before, not at all). `foamtools settled
+<case>` reports progress; after updating foamtools run `foamtools setup`, as an older
 watcher doesn't understand 0.13.3's `system/settle`.
 
 Instead of `iterations`, a solid-only case can run as a transient (0.11.0):
@@ -384,6 +385,55 @@ says), checks every case was built from the problem's config at its offset, and
 prints five acceptance criteria per quantity (finished, settled and in balance;
 monotonic; 1 <= p <= 3; reference within the fine-grid band; extrapolated value
 closer than the fine one); it exits 1 if any fails.
+
+### Sweeps
+
+A sweep builds one base config several ways: named **variants** (sets of changes,
+e.g. configuration A vs B), a **grid** of parameter values (every combination), or
+both (every variant at every grid point). A sweep file:
+
+```yaml
+# tray_emissivity.yaml, beside enclosure.yaml
+foamtools: 1
+sweep: tray_emissivity          # the study folder; case names start with it
+base: enclosure.yaml            # the config every case starts from, relative to this file
+variants:                       # optional: name -> {dotted.key: value}
+  a: {}                                         # the base as it is
+  b: { physics.gravity_m_per_s2: [0, 0, -9.81] }  # mounted the other way up
+parameters:                     # optional: dotted.key -> list of values
+  regions.tray.emissivity: [0.1, 0.5, 0.9]
+```
+
+```
+foamtools study sweep <sweep.yaml> [--out cases] [--overwrite]
+foamtools study results <out>/<sweep> [--outputs "T_max_*,Q_*"] [--celsius] [--csv s.csv]
+```
+
+- A **dotted key** names one setting of the config: `regions.tray.emissivity`,
+  `run.convergence.stop_when_settled`, `boundaries.top.condition.h_W_per_m2K`. List
+  items are numbered from 0 (`interfaces.0.contact.R_m2K_per_W`,
+  `regions.heater.heat_sources.0.power_W`). The value replaces what is there, so a
+  mapping value replaces the whole mapping. Every part of the key but the last must
+  exist in the base config: a misspelt region is an error, not a new region. `name`,
+  `recipe` and `foamtools` can't be changed. STL paths in a change are relative to the
+  base config's folder.
+- **Case names**: `<sweep>_<variant>` (variants only), `<sweep>_<k>` (a grid only, k
+  numbered from 0, zero-padded so they sort), `<sweep>_<variant>_<k>` (both). Sweep
+  and variant names are lower case, digits and `_` (`a`, `b`, `conv`, `rad`), since
+  case names follow the config's name rule. Each case's config has `name` set to its
+  case name.
+- `study sweep` validates every case before it writes any, and writes
+  `<out>/<sweep>/study.json` (kind `sweep`: the sweep file, base config path and hash,
+  the swept keys, and each case's name, variant and settings) beside the cases.
+- `foamtools push <out>/<sweep>` sends the whole folder; `foamtools run <out>/<sweep>`
+  runs its cases one after another on the host (each as `run` would, settle watcher
+  included); `watch`, `status` and `stop` take the folder too.
+- `study results` prints the cases (what each changes, finished or not, energy
+  balance) and every output side by side, with a difference column when there are two
+  cases. Cases not finished show `-` and the command exits 1 after printing.
+  `--outputs` takes comma-separated globs; `--celsius` prints temperatures in °C.
+  `--csv` writes a tidy table: a row per case per output, with a column per swept key.
+- `study fixture` trims a finished sweep for tests as it does a mesh study.
 
 ---
 

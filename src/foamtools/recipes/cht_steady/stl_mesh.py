@@ -89,6 +89,8 @@ def write_surfaces(cfg: CaseConfig, case_dir: Path, source) -> dict[str, list[fl
             points[name] = list(region.point_inside_m)  # type: ignore[arg-type]
             continue
         tris = scaled(read_stl(source(region.stl)), geo.scale)  # type: ignore[arg-type]
+        if not tris:
+            raise RecipeError(f"regions.{name}.stl: {region.stl} has no triangles")
         n_open = open_edges(tris)
         if n_open:
             raise RecipeError(

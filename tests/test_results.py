@@ -311,3 +311,48 @@ def test_fixture_of_a_settled_run_keeps_the_drift_reference(tmp_path):
     text = (out / dat.relative_to(case)).read_text(encoding="utf-8")
     times = [ln.split()[0] for ln in text.splitlines() if not ln.startswith("#")]
     assert times == ["500", "1000", "1490", "1500", "1990"]
+
+
+def test_a_half_written_last_row_is_dropped_and_a_bad_row_is_an_error(tmp_path, values):
+    case = tmp_path / "case"
+    shutil.copytree(RUN, case)
+    dat = case / "postProcessing/spreader/Q_spreader/0/wallHeatFlux.dat"
+    whole = dat.read_text()
+    recipe = get_recipe("cht-steady")
+    cfg, before = values
+    dat.write_text(whole + "2001\tspreader_to_hea")  # the pull caught it mid-line
+    assert read_outputs(case, recipe.outputs(cfg)) == before
+    lines = whole.splitlines()
+    lines.insert(-2, "1999\tspreader_to_heater\tN/A\tN/A\tN/A")
+    dat.write_text("\n".join(lines) + "\n")
+    with pytest.raises(RecipeError, match="a row that isn't numbers"):
+        read_outputs(case, recipe.outputs(cfg))
+
+
+def test_division_by_zero_in_a_measure_is_nan_not_a_crash():
+    import math
+
+    assert math.isnan(evaluate("a / b", {"a": 1.0, "b": 0.0}))
+    with pytest.raises(RecipeError, match="unsupported"):
+        evaluate("True + 1", {})
+
+
+def test_results_and_verify_on_folders_that_arent_cases(tmp_path):
+    (tmp_path / "empty").mkdir()
+    result = runner.invoke(app, ["results", str(tmp_path / "empty")])
+    assert result.exit_code == 1 and "not a case foamtools built" in result.output
+    case = tmp_path / "case"
+    shutil.copytree(RUN, case)
+    (case / "foamtools.json").write_text("{half")
+    result = runner.invoke(app, ["results", str(case)])
+    assert result.exit_code == 1 and "foamtools.json: not readable" in result.output
+    problem = tmp_path / "problem"
+    shutil.copytree(PROBLEM, problem)
+    (problem / "measure.yaml").unlink()
+    result = runner.invoke(app, ["verify", str(problem), "--case", str(RUN)])
+    assert result.exit_code == 1 and "measure.yaml" in result.output
+    assert "Traceback" not in result.output
+    shutil.copy(PROBLEM / "measure.yaml", problem / "measure.yaml")
+    (problem / "expected.yaml").write_text("problem: x\n")
+    result = runner.invoke(app, ["verify", str(problem), "--case", str(RUN)])
+    assert result.exit_code == 1 and "no quantities" in result.output

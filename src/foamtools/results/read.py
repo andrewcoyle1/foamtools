@@ -45,7 +45,7 @@ def _read_dat(path_str: str, _mtime_ns: int, _size: int) -> Table:
     path = Path(path_str)
     header: list[str] = []
     rows: list[list[str]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if line.startswith("#"):
             fields = line[1:].split("\t") if "\t" in line else line[1:].split()
             fields = [f.strip() for f in fields if f.strip()]
@@ -93,9 +93,22 @@ def _rows(
         rows = [r for r in rows if r[pcol] == output.patch]
         if not rows:
             raise RecipeError(f"{path}: no rows for patch {output.patch!r}")
+    if rows and not _numeric(rows[-1], col):
+        rows = rows[:-1]  # a line still being written (pulled while the run went on)
     if not rows:
         raise RecipeError(f"{path}: no data rows")
+    bad = next((r for r in rows if not _numeric(r, col)), None)
+    if bad is not None:
+        raise RecipeError(f"{path}: a row that isn't numbers: {' '.join(bad)!r}")
     return path, rows, col
+
+
+def _numeric(row: list[str], col: int) -> bool:
+    try:
+        float(row[0]), float(row[col])
+    except (ValueError, IndexError):
+        return False
+    return True
 
 
 def read_output(
@@ -165,8 +178,11 @@ def read_log_value(case_dir: Path, output: Output) -> float:
     key = output.column + " = "
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if key in line:
-            text = line.split(key, 1)[1].split()[0].rstrip(".")
-            return float(text)
+            text = (line.split(key, 1)[1].split() or [""])[0].rstrip(".")
+            try:
+                return float(text)
+            except ValueError:
+                raise RecipeError(f"{path}: '{line.strip()}' has no number") from None
     raise RecipeError(f"{path}: no '{output.column}'")
 
 

@@ -153,6 +153,13 @@ class Recipe(ABC):
                     f"{case_dir} already exists. Generated cases are disposable: "
                     "pass overwrite=True (or --overwrite) to regenerate it."
                 )
+            if not case_dir.is_dir() or (
+                any(case_dir.iterdir()) and not (case_dir / "foamtools.json").is_file()
+            ):
+                raise RecipeError(
+                    f"{case_dir} isn't a case foamtools built (no foamtools.json), so "
+                    "--overwrite won't delete it: move it or build under another name"
+                )
             shutil.rmtree(case_dir)
         case_dir.mkdir(parents=True)
         self.source_dir = Path(base_dir) if base_dir is not None else None
