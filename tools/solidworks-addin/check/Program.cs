@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -342,6 +343,7 @@ static class Program
             Expect(File.Exists(Path.Combine(work, "results.png")), "goal table drawn: " + Path.Combine(work, "results.png"));
         }
         CheckPlots(study, work);
+        if (res != null) CheckGoalPlots(study, work);
         CheckAbsent(study, facts, work);
         Expect(RunForm.Running(new[] { "QUEUE RUNNING (pid 3)", "--- queue.log ---", "12:00:01 done a: End", "=== a_dp1 ===", "NOT RUNNING" }) == true
                && RunForm.Running(new[] { "QUEUE NOT RUNNING", "--- queue.log ---", "12:00:01 queue finished", "=== a_dp2 ===", "RUNNING (pid 9)" }) == false,
@@ -814,10 +816,10 @@ static class Program
                    "cut plots read: " + string.Join(" | ", r.Plots.Select(p => p.Title)));
             var form = new ResultsForm(study);
             var tabs = Descend(form).OfType<TabControl>().Single();
-            tabs.SelectedIndex = 1;
+            tabs.SelectedIndex = 2;
             var pic = Descend(form).OfType<PictureBox>().Single();
             var box = Descend(form).OfType<ComboBox>().Single();
-            Expect(tabs.TabPages[1].Text == "Cut plots" && box.Items.Count == 2 && pic.Image != null && pic.Image.Width == 240,
+            Expect(tabs.TabPages[2].Text == "Cut plots" && box.Items.Count == 2 && pic.Image != null && pic.Image.Width == 240,
                    $"cut plots tab: {box.Items.Count} planes, picture {pic.Image?.Width} px wide");
             box.SelectedIndex = 1;
             Expect(pic.Image == null, "a plane the run didn't write shows no picture");
@@ -832,6 +834,72 @@ static class Program
             if (saved != null) File.WriteAllText(path, saved, new UTF8Encoding(false));
             else File.Delete(path);
         }
+    }
+
+    // 22. goal plots (Flow Simulation's goal plot: its help, Goal Plot, 5t.html; Goal Plot
+    // Pane, 1w.html): `results --json` wrote the case's histories beside results.json; the
+    // results window's Goal plot tab lists each with its current, averaged, minimum and
+    // maximum value over the settle window, delta, criterion and progress, and draws the
+    // selected ones on one axis.
+    static void CheckGoalPlots(Study study, string work)
+    {
+        var r = Results.Load(study.ResultsPath, Choices.Load(study.ChoicesPath));
+        string beside = Path.Combine(study.Folder, "results_history.json");
+        Expect(File.Exists(beside) && r.History.Count > 0 && r.History.All(s => s.Iterations.Length == s.Values.Length && s.Values.Length > 0),
+               $"goal histories written beside the results and read: {r.History.Count} outputs, window {r.HistoryWindow}");
+        var t = r.History.FirstOrDefault(s => s.IsTemperature && s.Limit != null && s.Delta != null);
+        if (r.HistoryWindow != null)
+        {
+            Expect(t != null && t.Min <= t.Current && t.Current <= t.Max && t.Min <= t.Averaged && t.Averaged <= t.Max
+                   && t.Progress is double p && p > 0 && p <= 100
+                   && t.Show(t.Current) == (t.Current - 273.15).ToString("0.000", CultureInfo.InvariantCulture)
+                   && Math.Abs(double.Parse(t.Show(t.Delta, true), CultureInfo.InvariantCulture) - t.Delta.Value) <= 1e-4 * t.Delta.Value,
+                   $"a temperature goal: {t?.Name} current {t?.Show(t.Current)} °C, delta {t?.Show(t?.Delta, true)} K vs criterion {t?.Show(t?.Limit, true)} K, progress {t?.Progress:0} %");
+            Expect(r.History.Where(s => s.Limit != null && s.Delta != null).All(s => s.Settled == (s.Delta < s.Limit)),
+                   "settled exactly where delta < criterion (the watcher's test)");
+        }
+        // made-up histories: a mean-judged flow, progress, a missing file
+        string path = Path.Combine(work, "made_history.json");
+        File.WriteAllText(path, "{\"foamtools_history\": 1, \"window\": 4, \"outputs\": [{\"name\": \"Q_open\", \"unit\": \"W\", \"limit\": 0.5, "
+            + "\"mean\": true, \"delta\": 2.0, \"averaged\": 1.0, \"last_window\": [0.0, 2.0], \"iterations\": [1, 2, 3], \"values\": [0, 2, 1]}]}",
+            new UTF8Encoding(false));
+        var made = new Results();
+        made.LoadHistory(path);
+        var q = made.History.Single();
+        Expect(made.HistoryWindow == 4 && q.Mean && q.Progress == 25 && !q.Settled && q.Current == 1 && q.UnitText == "W",
+               "a made-up history: window 4, judged on half-window means, progress 0.5 / 2 = 25 %");
+        made.LoadHistory(Path.Combine(work, "no_such_history.json"));
+        Expect(made.History.Count == 0 && made.HistoryWindow == null, "no history file: no goal plots, no error");
+        var ticks = GoalPlot.Ticks(0, 1, 5);
+        Expect(ticks.Count == 6 && ticks[0] == 0 && Math.Abs(ticks[5] - 1) < 1e-12 && Math.Abs(ticks[1] - 0.2) < 1e-12,
+               "axis ticks over 0-1: " + string.Join(" ", ticks.Select(x => x.ToString("G4", CultureInfo.InvariantCulture))));
+
+        var form = new ResultsForm(study);
+        var tabs = Descend(form).OfType<TabControl>().Single();
+        tabs.SelectedIndex = 1;
+        var list = Descend(tabs.TabPages[1]).OfType<ListView>().Single();
+        var plot = Descend(form).OfType<GoalPlot>().Single();
+        Expect(tabs.TabPages[1].Text == "Goal plot" && list.Items.Count == r.History.Count && list.Columns[1].Text == "Current Value"
+               && list.Columns[7].Text == "Criterion" && list.Columns[8].Text == "Progress" && plot.Shown.Count > 0
+               && (plot.Shown.All(s => Results.IsGoal(s.Name, Choices.Load(study.ChoicesPath).AllGoals))
+                   || plot.Shown.Count == 1 && plot.Shown[0].Name == ((Results.Series)list.Items[0].Tag).Name),
+               $"Goal plot tab: {list.Items.Count} rows; drawn at first: the goals (else the first): {string.Join(", ", plot.Shown.Select(s => s.Name))}");
+        var tItem = list.Items.Cast<ListViewItem>().First(i => ((Results.Series)i.Tag).IsTemperature);
+        var qItem = list.Items.Cast<ListViewItem>().FirstOrDefault(i => ((Results.Series)i.Tag).Unit == "W");
+        string tName = ((Results.Series)tItem.Tag).Name;
+        form.PlotGoals(new[] { tName, qItem != null ? ((Results.Series)qItem.Tag).Name : tName });
+        Expect(plot.Shown.All(s => s.IsTemperature) && plot.Shown.Count == 1 && (qItem == null || plot.Note.Contains("another unit")),
+               "one axis: a heat flow picked beside a temperature isn't drawn, and the note says so: " + plot.Note);
+        form.PlotGoals(new[] { tName });
+        plot.Dock = DockStyle.None;
+        plot.Size = new Size(640, 360);
+        using (var bmp = plot.Picture())
+        {
+            bmp.Save(Path.Combine(work, "goal_plot.png"), ImageFormat.Png);
+            Expect(bmp.Width == 640 && bmp.Height == 360, $"Save as Image: {bmp.Width} x {bmp.Height} px, " + Path.Combine(work, "goal_plot.png"));
+        }
+        Draw(form, 0, 0, Path.Combine(work, "results_goal_plot.png"));
+        Expect(File.Exists(Path.Combine(work, "results_goal_plot.png")), "goal plot window drawn: " + Path.Combine(work, "results_goal_plot.png"));
     }
 
     // 19. outputs of boundaries the mesh doesn't have (results.json `absent`, foamtools

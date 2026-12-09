@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.12.0)
+# foamtools add-in for SOLIDWORKS (0.13.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -22,6 +22,7 @@ more studies (Flow Simulation's projects: Clone study), which share its export:
     geometry\            the checked STLs (metres) and facts.json (contacts, areas, spaces, levels)
     cases\<name>\        the built case, then the pulled run
     results.json         foamtools results --json: what the goal table and the tree show
+    results_history.json  written with it (0.13.0): each output's history, for the goal plot
     active_study.txt     the study the tab, tree and pane work on (empty: the first)
     studies\<study>\     a cloned study: its own choices, yaml, geometry\, cases\, results.json
         <document>_<configuration>_<study>.choices.json / .yaml   (export: ..\..\export)
@@ -241,6 +242,23 @@ Its Cut plots tab (0.9.0) shows the temperature on three planes through the body
 most heat (choices `plots`, default on; cases from cht-steady 0.19.0), one at a time,
 drawn by `results --json` into the case's `plots` folder, one colour scale for all three.
 
+Its Goal plot tab (0.13.0) is Flow Simulation's goal plot ("observe how parameters, which you
+specified as goals, are changed during the calculation": its help, Goal Plot,
+`UG_HTML/main/t/5t.html`, and Goal Plot Pane, `1w.html`). The table lists every output with
+a history, goals first: Current Value, and the Averaged, Minimum and Maximum Value over the
+last settle window (Flow Simulation's analysis interval), Delta (the range over that window,
+or for flows judged on means the change between its halves' means: what the settle watcher
+compares), Criterion (the settle limit, from the case's `system/settle`) and Progress
+(criterion / delta, at most 100 %); goals not yet settled in red. Below, the selected outputs
+against the iteration on one axis: outputs in another unit than the first selected aren't
+drawn (the note says so), at most eight. The last settle window is shaded; with one output
+shown, the band it must stay within (the criterion, centred on its averaged value) too.
+Right-click: Copy, Save as Image… (Flow Simulation's). The histories come from
+`results --json`, which writes `<stem>_history.json` beside its JSON (`foamtools history
+<case>` prints them; `--json`, `--csv`). Heat flows have a row every iteration only in runs
+that stop themselves (`stop_when_settled`); otherwise one per write. Long series are
+thinned to about 2000 points, the last window kept whole.
+
 The path of `foamtools.exe` is kept in `%APPDATA%\foamtools\solidworks-addin.txt` (the
 venv's: `<repo>\.venv\Scripts\foamtools.exe`; SOLIDWORKS doesn't see an activated venv).
 Run hosts are those in `~/.foamtools.yaml`, as from the command line; the pane uses the
@@ -287,6 +305,12 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 22 (0.13.0): goal plots, on the real case: the histories written beside
+results.json and read, a temperature's values over the window and its progress, settled
+exactly where delta < criterion; a made-up history (judged on means, progress 25 %), no
+file; the axis ticks; the Goal plot tab drawn with the goals at first, one axis only (a
+heat flow beside a temperature left out, said in the note), Save as Image.
 
 Section 21 (0.12.0): an outer wall on the largest face of an isotropic body (its manifest
 faces made one per triangle, put back after): choices read back, one without h dropped, the

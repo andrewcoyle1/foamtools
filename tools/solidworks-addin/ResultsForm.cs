@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -13,8 +14,10 @@ namespace Foamtools.SolidWorksAddin
     /// first, temperatures in °C, the change over the last write interval and the energy
     /// balance. Ticking an output makes it a goal (saved in the choices; the study tree
     /// lists goals with their values). Copy puts the table on the clipboard for a
-    /// spreadsheet; Save writes it as CSV. A second tab shows the cut plots (the planes'
-    /// temperatures, drawn by `results --json`), one at a time.
+    /// spreadsheet; Save writes it as CSV. A second tab is the goal plot (Flow Simulation's:
+    /// each goal's current, averaged, minimum and maximum value over the last settle window,
+    /// its delta against the settle limit as Progress, and its history drawn); a third the
+    /// cut plots (the planes' temperatures, drawn by `results --json`), one at a time.
     /// </summary>
     public sealed class ResultsForm : Form
     {
@@ -32,6 +35,15 @@ namespace Foamtools.SolidWorksAddin
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = SystemColors.GrayText,
             Text = "No cut plots: the study's choices have \"plots\": false, or the case was built before they came (cht-steady 0.19.0).",
         };
+        readonly ListView goalList = new ListView
+        {
+            Dock = DockStyle.Top, View = View.Details, FullRowSelect = true, GridLines = true,
+            HideSelection = false, MultiSelect = true, Height = 170,
+        };
+        readonly GoalPlot goalPlot = new GoalPlot { Dock = DockStyle.Fill };
+        readonly Label goalNote = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 20, Padding = new Padding(4, 2, 4, 2), ForeColor = SystemColors.GrayText };
+        /// <summary>The outputs the goal plot draws (the list's selection once it has a window).</summary>
+        readonly List<string> plotted = new List<string>();
         Results results;
         Choices choices;
         bool filling, shown;
@@ -79,11 +91,35 @@ namespace Foamtools.SolidWorksAddin
             var goalsTab = new TabPage("Goals and outputs");
             goalsTab.Controls.Add(list);
             goalsTab.Controls.Add(tip);
+            foreach (var (h, w) in new[] { ("Goal", 200), ("Current Value", 85), ("Averaged Value", 85), ("Minimum Value", 85),
+                                             ("Maximum Value", 85), ("Unit", 40), ("Delta", 70), ("Criterion", 70), ("Progress", 60) })
+                goalList.Columns.Add(h, w, h == "Goal" || h == "Unit" ? HorizontalAlignment.Left : HorizontalAlignment.Right);
+            // the plot follows the user's clicks and keys only: the list drops its selection when
+            // its window is made (the tab first shown), which would otherwise empty the plot
+            void Picked()
+            {
+                plotted.Clear();
+                plotted.AddRange(goalList.SelectedItems.Cast<ListViewItem>().OrderBy(i => i.Index).Select(i => ((Results.Series)i.Tag).Name));
+                DrawGoals();
+            }
+            goalList.MouseUp += (o, e) => Picked();
+            goalList.KeyUp += (o, e) => Picked();
+            goalList.HandleCreated += (o, e) => goalList.BeginInvoke(new Action(ShowPicked));
+            var plotMenu = new ContextMenuStrip();
+            plotMenu.Items.Add("Copy", null, (o, e) => { using (var bmp = goalPlot.Picture()) Clipboard.SetImage(bmp); });
+            plotMenu.Items.Add("Save as Image…", null, (o, e) => SavePlotImage());
+            goalPlot.ContextMenuStrip = plotMenu;
+            var goalPlotTab = new TabPage("Goal plot");
+            goalPlotTab.Controls.Add(goalPlot);
+            goalPlotTab.Controls.Add(goalNote);
+            goalPlotTab.Controls.Add(new Splitter { Dock = DockStyle.Top, Height = 4 });
+            goalPlotTab.Controls.Add(goalList);
             var plotsTab = new TabPage("Cut plots");
             plotsTab.Controls.Add(picture);
             plotsTab.Controls.Add(noPlots);
             plotsTab.Controls.Add(planes);
             tabs.TabPages.Add(goalsTab);
+            tabs.TabPages.Add(goalPlotTab);
             tabs.TabPages.Add(plotsTab);
             Controls.Add(tabs);
             Controls.Add(buttons);
@@ -137,6 +173,86 @@ namespace Foamtools.SolidWorksAddin
                 list.EndUpdate();
                 filling = false;
                 FillPlots();
+                FillGoalPlot();
+            }
+        }
+
+        /// <summary>The goal plot's table: every output with a history, goals first and
+        /// selected (drawn), as Flow Simulation's goal plot window lists its goals.</summary>
+        void FillGoalPlot()
+        {
+            var was = new HashSet<string>(plotted);
+            var goals = choices?.AllGoals ?? new List<string>();
+            var series = results?.OrderedHistory(goals) ?? new List<Results.Series>();
+            // picked from the series, not the list: a list without a window counts no items
+            // between BeginUpdate and EndUpdate
+            var pick = series.Where(s => was.Count > 0 ? was.Contains(s.Name) : Results.IsGoal(s.Name, goals)).Select(s => s.Name).ToList();
+            if (pick.Count == 0 && series.Count > 0) pick.Add(series[0].Name);
+            plotted.Clear();
+            plotted.AddRange(pick);
+            filling = true;
+            goalList.BeginUpdate();
+            try
+            {
+                goalList.Items.Clear();
+                foreach (var s in series)
+                {
+                    bool goal = Results.IsGoal(s.Name, goals);
+                    var item = new ListViewItem(new[]
+                    {
+                        s.Name, s.Show(s.Current), s.Show(s.Averaged), s.Show(s.Min), s.Show(s.Max), s.UnitText,
+                        s.Show(s.Delta, true) + (s.Mean && s.Delta != null ? " (means)" : ""), s.Show(s.Limit, true),
+                        s.Progress is double p ? p.ToString("0", CultureInfo.InvariantCulture) + " %" : "",
+                    }) { Tag = s };
+                    if (goal) item.Font = new Font(goalList.Font, FontStyle.Bold);
+                    if (s.Limit != null && s.Delta != null && !s.Settled) item.ForeColor = Color.Firebrick;
+                    goalList.Items.Add(item);
+                }
+            }
+            finally
+            {
+                goalList.EndUpdate();
+                filling = false;
+            }
+            ShowPicked();
+            DrawGoals();
+        }
+
+        /// <summary>Draws these outputs (by name, in the list's order) on the goal plot.</summary>
+        public void PlotGoals(IEnumerable<string> names)
+        {
+            var want = new HashSet<string>(names);
+            plotted.Clear();
+            plotted.AddRange((results?.History ?? new List<Results.Series>()).Select(s => s.Name).Where(want.Contains));
+            ShowPicked();
+            DrawGoals();
+        }
+
+        /// <summary>The list's selection put back to the plotted outputs.</summary>
+        void ShowPicked()
+        {
+            filling = true;
+            foreach (ListViewItem i in goalList.Items) i.Selected = plotted.Contains(((Results.Series)i.Tag).Name);
+            filling = false;
+        }
+
+        void DrawGoals()
+        {
+            var goals = choices?.AllGoals ?? new List<string>();
+            var picked = (results?.OrderedHistory(goals) ?? new List<Results.Series>()).Where(s => plotted.Contains(s.Name)).ToList();
+            goalPlot.Show(picked, results?.HistoryWindow);
+            goalNote.Text = results == null ? ""
+                : results.History.Count == 0 ? "No goal histories: Results (6) writes them from the case (foamtools 0.2.0 with goal plots); pull and read the results again."
+                : (results.HistoryWindow is int w ? $"Delta: the range over the last {w} iterations (or the change between its halves' means), against the settle limit (Criterion). " : "The run doesn't stop itself: no settle limits. ")
+                  + goalPlot.Note;
+        }
+
+        void SavePlotImage()
+        {
+            using (var dlg = new SaveFileDialog { Filter = "PNG (*.png)|*.png", FileName = study.Name + "_goal_plot.png", InitialDirectory = study.Folder })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                using (var bmp = goalPlot.Picture()) bmp.Save(dlg.FileName, System.Drawing.Imaging.ImageFormat.Png);
             }
         }
 

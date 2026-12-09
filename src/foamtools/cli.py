@@ -214,6 +214,81 @@ def results(
 
 
 @app.command()
+def history(
+    case: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    outputs: Annotated[
+        list[str] | None,
+        typer.Option("--outputs", help="names or globs (repeat; default: all), e.g. 'T_max_*'"),
+    ] = None,
+    json_out: Annotated[
+        Path | None, typer.Option("--json", help="write the histories to this JSON file")
+    ] = None,
+    csv_out: Annotated[
+        Path | None, typer.Option("--csv", help="write them as a table (iteration, outputs)")
+    ] = None,
+) -> None:
+    """Each output's history over the run (Flow Simulation's goal plot): its range over
+    the last settle window against the settle watcher's limit."""
+    from foamtools.results.history import read_histories
+
+    try:
+        prov = read_provenance(case)
+        recipe = get_recipe(prov["recipe"]["name"])
+        cfg = recipe.validate(prov["config"])
+        found, settle = read_histories(case, recipe.outputs(cfg), outputs or None)
+        if not found:
+            raise RecipeError(f"{case}: no output has a history (has the run started?)")
+        if json_out is not None:
+            _write_history_json(json_out, case, found, settle)
+        if csv_out is not None:
+            _write_history_csv(csv_out, found)
+    except RecipeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    window = settle.window
+    typer.echo(
+        f"{'output':32s} {'points':>7s} {'last':>14s} "
+        + (f"{'delta, last ' + str(window):>20s} {'limit':>9s}" if window else "")
+    )
+    for h in found.values():
+        line = f"{h.name:32s} {len(h.times):7d} {h.values[-1]:14.6g}"
+        delta = h.delta(window)
+        if window:
+            limit = f"{h.limit:9.3g}" if h.limit is not None else f"{'-':>9s}"
+            shown = (
+                f"{delta:.3e}" + (" (means)" if h.mean else "") if delta is not None else "short"
+            )
+            line += f" {shown:>20s} {limit}"
+        typer.echo(line)
+
+
+def _write_history_json(path: Path, case: Path, found, settle) -> None:
+    import json
+
+    from foamtools.results.history import histories_json
+
+    try:
+        text = json.dumps(histories_json(case, found, settle), allow_nan=False) + "\n"
+    except ValueError as exc:
+        raise RecipeError(f"{case}: a history isn't all numbers ({exc})") from None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def _write_history_csv(path: Path, found) -> None:
+    import csv
+
+    times = sorted({t for h in found.values() for t in h.times})
+    columns = [dict(zip(h.times, h.values, strict=True)) for h in found.values()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["iteration", *(f"{h.name} [{h.unit}]" for h in found.values())])
+        for t in times:
+            w.writerow([f"{t:g}", *(f"{c[t]:.10g}" if t in c else "" for c in columns)])
+
+
+@app.command()
 def paraview(
     case: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
     program: Annotated[
@@ -287,6 +362,24 @@ def plot(
         )
 
 
+def _history_beside(path: Path, case: Path, recipe, cfg) -> str | None:
+    """The goal histories written beside the results JSON (<stem>_history.json, for
+    the add-in's Goal plots); its file name, or None when there are none. Not fatal:
+    the results still matter."""
+    from foamtools.results.history import read_histories
+
+    try:
+        found, settle = read_histories(case, recipe.outputs(cfg))
+        if not found:
+            return None
+        target = path.with_name(path.stem + "_history.json")
+        _write_history_json(target, case, found, settle)
+    except (RecipeError, OSError) as exc:
+        typer.echo(f"note: goal histories not written: {exc}", err=True)
+        return None
+    return target.name
+
+
 def _plots_json(case: Path, cfg) -> list[dict]:
     """The config's cut plots, drawn into <case>/plots: one entry per plane with its PNG
     (absolute, None when the run wrote no plane) and T range in K. A drawing that fails
@@ -346,6 +439,7 @@ def _results_json(
         "change_over": cfg.run.write_every,
         "outputs": rows,
         "plots": _plots_json(case, cfg),
+        "history": _history_beside(path, case, recipe, cfg),
         "balance": {
             "in_W": balance.in_W,
             "out_W": balance.out_W,

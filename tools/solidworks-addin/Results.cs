@@ -56,8 +56,41 @@ namespace Foamtools.SolidWorksAddin
                     : ": not written by the run");
         }
 
+        /// <summary>A goal's history (Flow Simulation's goal plot; `results --json` writes
+        /// them beside the results as &lt;stem&gt;_history.json): its value at each iteration
+        /// the run wrote, and how the settle watcher judges its last window.</summary>
+        public sealed class Series
+        {
+            public string Name = "", Unit = "", Quantity = "";
+            public double[] Iterations = new double[0], Values = new double[0];
+            public double? Limit, Averaged, Delta, Min, Max;
+            public bool Mean;
+            public int Thinned = 1;
+
+            public bool IsTemperature => Unit == "K";
+            public double Current => Values.Length > 0 ? Values[Values.Length - 1] : double.NaN;
+
+            /// <summary>Flow Simulation's Progress: the criterion over the delta, at most 100 %.
+            /// Null when there is no criterion or no full window yet.</summary>
+            public double? Progress => Limit is double l && Delta is double d
+                ? Math.Min(100.0, d > 0 ? 100.0 * l / d : 100.0) : (double?)null;
+
+            public bool Settled => Limit is double l && Delta is double d && d < l;
+
+            /// <summary>A value as shown: temperatures in °C (a difference in K stays K).</summary>
+            public string Show(double? v, bool difference = false) => v is double x
+                ? (IsTemperature && !difference ? (x - 273.15).ToString("0.000", CultureInfo.InvariantCulture)
+                                                : x.ToString("0.#####E+0", CultureInfo.InvariantCulture))
+                : "";
+
+            public string UnitText => IsTemperature ? "°C" : Unit;
+        }
+
         public string Case = "";
         public List<Plot> Plots = new List<Plot>();
+        public List<Series> History = new List<Series>();
+        /// <summary>The settle window in iterations (null: the run doesn't stop itself).</summary>
+        public int? HistoryWindow;
         public bool? Finished;
         public string LastTime;
         public int ChangeOver;
@@ -127,6 +160,8 @@ namespace Foamtools.SolidWorksAddin
                     TMaxK = Choices.Num(p, "T_max_K"),
                 });
             }
+            string hist = Choices.Str(d, "history");
+            if (hist != null) r.LoadHistory(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFileName(hist)));
             var b = Choices.Obj(d.TryGetValue("balance", out object bo) ? bo : null);
             r.InW = Choices.Num(b, "in_W") ?? 0;
             r.OutW = Choices.Num(b, "out_W") ?? 0;
@@ -134,6 +169,51 @@ namespace Foamtools.SolidWorksAddin
             r.RelError = Choices.Num(b, "rel_error") ?? double.NaN;
             r.Limit = Choices.Num(b, "limit") ?? 0;
             return r;
+        }
+
+        /// <summary>Reads the goal histories; a missing or unreadable file leaves none.</summary>
+        public void LoadHistory(string path)
+        {
+            History.Clear();
+            HistoryWindow = null;
+            if (!File.Exists(path)) return;
+            var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            Dictionary<string, object> d;
+            try { d = Choices.Obj(js.DeserializeObject(File.ReadAllText(path, Encoding.UTF8))); }
+            catch (Exception) { return; }
+            if (!d.ContainsKey("foamtools_history")) return;
+            HistoryWindow = Choices.Num(d, "window") is double w ? (int?)(int)w : null;
+            foreach (object x in Choices.Arr(d.TryGetValue("outputs", out object o) ? o : null))
+            {
+                var s = Choices.Obj(x);
+                var lw = Choices.Arr(s.TryGetValue("last_window", out object l) ? l : null).Select(v => Convert.ToDouble(v, CultureInfo.InvariantCulture)).ToArray();
+                var series = new Series
+                {
+                    Name = Choices.Str(s, "name") ?? "",
+                    Unit = Choices.Str(s, "unit") ?? "",
+                    Quantity = Choices.Str(s, "quantity") ?? "",
+                    Iterations = Choices.Arr(s.TryGetValue("iterations", out object it) ? it : null).Select(v => Convert.ToDouble(v, CultureInfo.InvariantCulture)).ToArray(),
+                    Values = Choices.Arr(s.TryGetValue("values", out object vs) ? vs : null).Select(v => Convert.ToDouble(v, CultureInfo.InvariantCulture)).ToArray(),
+                    Limit = Choices.Num(s, "limit"),
+                    Averaged = Choices.Num(s, "averaged"),
+                    Delta = Choices.Num(s, "delta"),
+                    Mean = s.TryGetValue("mean", out object m) && m is bool yes && yes,
+                    Thinned = (int)(Choices.Num(s, "thinned") ?? 1),
+                    Min = lw.Length == 2 ? lw[0] : (double?)null,
+                    Max = lw.Length == 2 ? lw[1] : (double?)null,
+                };
+                if (series.Iterations.Length == series.Values.Length && series.Values.Length > 0) History.Add(series);
+            }
+        }
+
+        /// <summary>The histories, goals first (in the goals' order), then the rest.</summary>
+        public List<Series> OrderedHistory(IList<string> goals)
+        {
+            var first = new List<Series>();
+            foreach (string g in goals)
+                foreach (Series s in History)
+                    if (Glob(g).IsMatch(s.Name) && !first.Contains(s)) first.Add(s);
+            return first.Concat(History.Where(s => !first.Contains(s))).ToList();
         }
 
         /// <summary>The equation goals (in their order, each may use the ones before it)
