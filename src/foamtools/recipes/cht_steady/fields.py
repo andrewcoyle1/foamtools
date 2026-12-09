@@ -11,7 +11,11 @@ from foamtools.config.schema import CaseConfig, SolidMaterial
 from foamtools.recipes.base import RecipeError
 from foamtools.recipes.cht_steady import radiation, template
 from foamtools.recipes.cht_steady.io import dimensions_p, dimensions_T, write_field
-from foamtools.recipes.cht_steady.topology import boundary_regions, reference_pressure
+from foamtools.recipes.cht_steady.topology import (
+    boundary_regions,
+    interface_pieces,
+    reference_pressure,
+)
 
 
 def temperature_bc(condition: Any, T0: float) -> dict[str, Any]:
@@ -44,15 +48,39 @@ def temperature_bc(condition: Any, T0: float) -> dict[str, Any]:
 
 
 def solid_thermo(mat: SolidMaterial) -> dict[str, Any]:
+    thermo_type = dict(template.SOLID_THERMO_TYPE)
+    kappa: Any = mat.k_W_per_mK
+    extra: dict[str, Any] = {}
+    if mat.orthotropic:
+        # 0.15.0: constAnIsoSolidTransport reads transport/kappa as a vector (v2412
+        # src/thermophysicalModels/solidSpecie, constAnIsoSolidTransport.C); the solver
+        # turns it into the field Anialpha along a coordinate system read from this
+        # dictionary ("Adding coordinateSystems"): the global axes here.
+        thermo_type["transport"] = "constAnIso"
+        kappa = list(mat.k_W_per_mK)  # type: ignore[arg-type]
+        extra = {"coordinateSystem": dict(template.GLOBAL_AXES)}
     return {
-        "thermoType": dict(template.SOLID_THERMO_TYPE),
+        "thermoType": thermo_type,
         "mixture": {
             "specie": {"molWeight": 1},  # unused by hConst/rhoConst solids
-            "transport": {"kappa": mat.k_W_per_mK},
+            "transport": {"kappa": kappa},
             "thermodynamics": {"Hf": 0, "Sf": 0, "Cp": mat.cp_J_per_kgK},
             "equationOfState": {"rho": mat.rho_kg_per_m3},
         },
+        **extra,
     }
+
+
+def kappa_method(cfg: CaseConfig, region: str) -> dict[str, Any]:
+    """How a coupled wall gets its region's conductivity. An orthotropic solid's is
+    directional: n . K . n from the solver's Anialpha field (temperatureCoupledBase,
+    kappaMethod directionalSolidThermo, which needs alphaAni)."""
+    if cfg.regions[region].type == "fluid":
+        return {"kappaMethod": "fluidThermo"}
+    mat = cfg.materials[cfg.regions[region].material]
+    if isinstance(mat, SolidMaterial) and mat.orthotropic:
+        return {"kappaMethod": "directionalSolidThermo", "alphaAni": "Anialpha"}
+    return {"kappaMethod": "solidThermo"}
 
 
 def fluid_thermo(mat: Any, p_ref: float) -> dict[str, Any]:
@@ -140,7 +168,7 @@ def write_fields(
             "Tnbr": "T",
             "qrNbr": "qr" if radiating and nbr_fluid and not fluid else "none",
             "qr": "qr" if radiating and fluid and not nbr_fluid else "none",
-            "kappaMethod": "fluidThermo" if fluid else "solidThermo",
+            **kappa_method(cfg, region),
         }
         R = contacts.get(frozenset((region, nbr)))
         if R is not None:
@@ -150,6 +178,8 @@ def write_fields(
             bc["kappaLayers"] = [1.0]
         bc["value"] = T0
         wall(f"{region}_to_{nbr}", bc)
+        for piece in interface_pieces(cfg, region, nbr):  # face groups (0.16.0)
+            wall(piece, dict(bc))
 
     # stl mode (0.10.1): snappyHexMesh names a patch after each STL solid for any of its
     # surface faces that end up with cells of one other region on both sides (a sliver

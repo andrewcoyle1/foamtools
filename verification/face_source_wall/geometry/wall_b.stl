@@ -1,0 +1,86 @@
+solid wall_b
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 -1.000000000e-04
+      vertex 8.000000000e-03 -1.000000000e-04 1.500000000e-04
+      vertex 8.000000000e-03 1.500000000e-04 1.500000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 -1.000000000e-04
+      vertex 8.000000000e-03 1.500000000e-04 1.500000000e-04
+      vertex 8.000000000e-03 1.500000000e-04 -1.000000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 2.100000000e-02 -1.000000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 1.500000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 2.100000000e-02 -1.000000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 1.500000000e-04
+      vertex 2.100000000e-02 -1.000000000e-04 1.500000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 -1.000000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 -1.000000000e-04 1.500000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 -1.000000000e-04 1.500000000e-04
+      vertex 8.000000000e-03 -1.000000000e-04 1.500000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 1.500000000e-04 -1.000000000e-04
+      vertex 8.000000000e-03 1.500000000e-04 1.500000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 1.500000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 1.500000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 1.500000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 -1.000000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 -1.000000000e-04
+      vertex 8.000000000e-03 1.500000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 -1.000000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 -1.000000000e-04
+      vertex 2.100000000e-02 -1.000000000e-04 -1.000000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 1.500000000e-04
+      vertex 2.100000000e-02 -1.000000000e-04 1.500000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 1.500000000e-04
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 8.000000000e-03 -1.000000000e-04 1.500000000e-04
+      vertex 2.100000000e-02 1.500000000e-04 1.500000000e-04
+      vertex 8.000000000e-03 1.500000000e-04 1.500000000e-04
+    endloop
+  endfacet
+endsolid wall_b

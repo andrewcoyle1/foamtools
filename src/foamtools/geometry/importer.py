@@ -47,6 +47,10 @@ class Body:
     cad_volume_m3: float | None = None
     flipped: bool = False
     cad_name: str = ""
+    material: dict | None = None  # from the export's manifest: name, database, properties
+    # from the export's manifest (SOLIDWORKS): each CAD face as a run of the triangles,
+    # in order: [{area_m2, triangles}]; None if not recorded or not matching
+    faces: list[dict] | None = None
 
     @property
     def volume_error(self) -> float | None:
@@ -92,9 +96,25 @@ def read_manifest(folder: Path) -> dict | None:
             v = b.get("volume_m3")
             if v is not None and not (isinstance(v, (int, float)) and math.isfinite(v)):
                 raise RecipeError(f"{path}: bodies[{i}].volume_m3: a number")
+            m = b.get("material")
+            if m is not None and not (isinstance(m, dict) and isinstance(m.get("name"), str)):
+                raise RecipeError(f"{path}: bodies[{i}].material: an object with a name")
         doc["_manifest"] = name
         return doc
     return None
+
+
+def _faces(faces, n: int) -> list[dict] | None:
+    """The manifest's faces if they tile the body's n triangles, else None."""
+    if not isinstance(faces, list) or not faces:
+        return None
+    try:
+        out = [{"area_m2": float(f["area_m2"]), "triangles": int(f["triangles"])} for f in faces]
+    except (TypeError, KeyError, ValueError):
+        return None
+    if sum(f["triangles"] for f in out) != n or any(f["triangles"] < 0 for f in out):
+        return None
+    return out
 
 
 def parse_renames(pairs: list[str]) -> dict[str, str]:
@@ -209,7 +229,8 @@ def import_bodies(
         body = Body(
             name=name, source=path, triangles=len(tris), volume_m3=v,
             bounds_m=bounds(tris), cad_volume_m3=entry.get("volume_m3"),
-            flipped=flipped, cad_name=entry.get("body", ""),
+            flipped=flipped, cad_name=entry.get("body", ""), material=entry.get("material"),
+            faces=_faces(entry.get("faces"), len(tris)),
         )  # fmt: skip
         err = body.volume_error
         if err is not None and abs(err) > VOLUME_TOLERANCE:

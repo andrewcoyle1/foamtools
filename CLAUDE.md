@@ -88,8 +88,10 @@ Layout (built so far; planned pieces marked):
 CLAUDE.md  README.md  pyproject.toml
 foam-remote.sh                      # layer 0: the helper on the run host (foamtools setup)
 tools/fusion/FoamtoolsExport/       # Fusion script: one STL per body (metres) + manifest
+tools/solidworks-addin/             # C# SOLIDWORKS add-in (net48): tab, pages, study tree, pane
 docs/adding-a-recipe.md             # the contract every recipe follows
 docs/config-format.md               # the config spec, with what's built
+docs/choices-format.md              # the choices file (geometry import --choices; the add-in)
 src/foamtools/
   cli.py                            # foamtools <command>
   repl.py                           # foamtools alone: the interactive prompt (prompt_toolkit)
@@ -97,6 +99,9 @@ src/foamtools/
   config/      schema.py (shared models) load.py (YAML, materials merge, STL paths)
   data/        materials.yaml (shared materials library)
   geometry/    stl.py (read/write, closed check, inside test, volume)
+               choices.py (the choices file: what CAD bodies can't say)
+               faces.py (chosen CAD faces found in the export; STLs with named groups)
+               draft.py (geometry import --config: a draft config from the bodies)
                importer.py (geometry import/check: CAD export -> named STLs in metres)
                cadexport.py solidworks.py (geometry solidworks: SOLIDWORKS over COM)
   recipes/     base.py (Recipe, Output, registry, generate, provenance)
@@ -122,8 +127,11 @@ cases/                              # scratch output, git-ignored
 - Generation is **pure Python on the PC**. Anything needing OpenFOAM utilities
   (blockMesh, snappyHexMesh, splitMeshRegions, surfaceCheck, foamDictionary) goes in
   the generated `Allrun`, which runs on the Mac.
-- Results come back as `postProcessing/`, logs and `foamtools.json` only (a
-  results-only pull). Parsing happens on the PC. No Python dependency on the Mac.
+- A pull brings the whole case back (all but `processor*`: mesh and the written times,
+  5.9 GB for the 3.3 M-cell enclosure; "results-only" here was out of date, found 9 Dec
+  2026). Parsing happens on the PC; the fields are looked at in ParaView (`foamtools
+  paraview`; the user's choice 9 Dec 2026 over drawing plots in SOLIDWORKS' graphics
+  area). No Python dependency on the Mac.
 - SI units everywhere, temperatures in **kelvin** internally. Convert only at the
   edges (YAML may accept degC with an explicit unit; reports may print degC).
 - Provisional, ask before relying on them: CLI library (`typer`), packaging
@@ -181,7 +189,10 @@ foamtools version              # tool version + OpenFOAM target
 foamtools recipes              # registered recipes
 foamtools check <config.yaml>  # validate a config, print a summary
 foamtools build <config.yaml>  # generate the case into cases/<name> (--overwrite)
-foamtools results <case>       # a finished case's outputs + energy balance
+foamtools results <case> [--json f.json]   # a finished case's outputs + energy balance
+foamtools plot <case> [--out dir]          # cut plots (config plots.planes) as PNGs
+foamtools paraview <case> [--plain]        # the case in ParaView: regions, last time, T degC
+foamtools paraview <case> --state f.pvsm   # a view saved in ParaView, on this case, last time
 foamtools verify verification/<problem> --case cases/<name>   # PASS/FAIL + drift
 foamtools fixture <case> tests/data/<problem>_run              # trim a run for tests
 foamtools study mesh <config.yaml> [--ratio 1.5] [--offsets 0,1,2]   # -> cases/<name>_mesh/
@@ -189,12 +200,16 @@ foamtools study results cases/<name>_mesh [--csv f.csv] [--problem verification/
 foamtools study sweep <sweep.yaml>             # -> cases/<sweep>/ (variants and/or a grid)
 foamtools study results cases/<sweep> [--outputs 'T_*'] [--celsius] [--csv f.csv]
 foamtools geometry import <export dir> --out <dir> [--only 'lid*'] [--name old=new] [--units mm]
+foamtools geometry import <export> --out <dir> --config <draft.yaml> [--gravity -y] [--ambient-degc 25]
+foamtools geometry import <export> --out <dir> --config <case.yaml> --choices <name.choices.json>  # rendered
 foamtools geometry check <file.stl>... [--units mm]
 python tests/build_fingerprints.py --write    # after bumping a recipe version
 foamtools push|run|watch|status|pull|stop <case or study> [--host H]   # layer 0
 foamtools setup [--host H]                     # after foam-remote.sh changes
 foamtools cat <case|config.yaml|hosts|materials> [file] [--remote] [-n N] [--files]
 foamtools geometry solidworks <empty dir> [--only 'lid*'] [--configuration NAME]   # SOLIDWORKS open, pywin32
+dotnet build tools\solidworks-addin -c Release   # the add-in (SOLIDWORKS closed); install: its README
+tools\solidworks-addin\check\bin\Release\net48\Check.exe <foamtools.exe> <export> <new dir> [--choices f] [--case c]
 foamtools                                      # interactive prompt: /help, Tab, history
 ```
 
@@ -206,7 +221,206 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
-- **cht-steady 0.14.0, 8 Dec 2026 (uncommitted, v2412 only):** sealed fluids in stl
+- **Compare and What If, 10 Dec 2026 overnight (uncommitted; add-in 0.10.0; checked
+  outside SOLIDWORKS, not yet loaded):** Flow Simulation's Compare (studies and sweep cases
+  side by side, Δ to a reference; `Compare.cs`, `CompareForm.cs`) and Parametric Study,
+  What If mode (`WhatIf.cs`, `WhatIfForm.cs`: input variables from the choices or a
+  dimension, variations, Combine, design points; built as a foamtools sweep in
+  `cases\<case>_<name>`, run as one queue, results into Compare). Dimension parameters
+  (`Dimensions.cs`) untried in SOLIDWORKS. foamtools: a sweep variant's own `base`
+  (per-design-point geometry); status of a queued study read by its QUEUE line. Checker
+  251 PASS; pytest 677 passed. Decisions, checks and how to try:
+  `docs/plans/2026-12-10-overnight-addin.md`.
+- **Surface heat sources, 9 Dec 2026 (uncommitted; the user's choice after the Domain
+  page).** cht-steady **0.17.0** (v2412 only): a face group's `power_W`, generated in the
+  solid's cells beside the group's faces (after the split, `topoSet -region <solid>`:
+  patchToFace on `<zone>_<solid>_to_<nbr>`, faceToCell owner, setToCellZone; a
+  `scalarSemiImplicitSource` on that cellZone, as cpuCabinet's v_CPU); a zone with no
+  cells stops the Allrun; counted in total heat in. New problem `face_source_wall` (25th)
+  VERIFIED in WSL: every error is the half-cell shift (`analytic.py --layer`, the run's
+  digits): interface 9.8e-3 K low (0.05 K), heat split 2.04e-8 W. The split's first
+  tolerance (7.5e-9 W) left that shift out and failed by it; widened to 1e-7 after the
+  run, said so in its README. Choices `sources` (name: power_W, faces), shared by area,
+  rendered as groups `source_<name>` or `<surface>_source_<name>`. Add-in **0.7.0**: a
+  Surface source page (faces only) on the tab, a Surface sources group in the tree;
+  checker section 16: 155 PASS. face_source_wall Mac-confirmed 9 Dec 2026 (v2512, the
+  same digits). Tried in SOLIDWORKS by the user 9 Dec 2026 (a face picked, rendered,
+  deleted, `check` passes). Then: a source named `source…` makes the group under its own
+  name (was `source_source1`), two settings never share a group name (`_2`), the page's
+  default name `heater1`. Next phase planned: `docs/plans/2026-12-09-phase-3-results.md`.
+- **ParaView, 9 Dec 2026 (uncommitted; the user's choice over plots in the graphics
+  area: a graphics-area renderer was started, its OpenGL drawing checked outside
+  SOLIDWORKS, then dropped).** ParaView 6.2.1 installed on the PC by the user (the .msi,
+  not MPI). cht-steady **0.20.0** writes an empty `<case>.foam`; `foamtools paraview
+  <case>` (src/foamtools/paraview.py) makes one for older cases, finds ParaView and
+  starts it with a script: the `/<region>/internalMesh` entries (a plain `internalMesh`
+  is the unsplit mesh, no T), `Createcelltopointfiltereddata 1` (off by default in 6.2.1),
+  the last time set explicitly (GoToLast left the first), a Calculator `T_degC`. Run with
+  pvpython on two pulled cases: both regions, last time, point T 50.00-62.65 degC on
+  composite_wall_stl (its exact end values). `--script` / `--data` read from ParaView's
+  own help strings. Add-in 0.9.0: a 7 ParaView step in the task pane; checker 168 PASS.
+  Opened by the user on the enclosure case 9 Dec 2026 (slices through SoC, board, SSD;
+  the outside air unticked: 81 -> 61 % of the PC's RAM). `--state <f.pvsm>` (the user's
+  request): a state saved in ParaView loaded on another case of the same geometry:
+  `LoadState(filenames=[{name, id, FileName}])` (ParaView's Choose File Names; the
+  reader's id and name read from the .pvsm), then the last time; ParaView renames the
+  reader after its new file, so it's found by type. Tried in pvpython on a renamed copy
+  of a case (its file, its last time, the state's slice with data); not yet in the GUI.
+  `results` hides outputs of boundaries the mesh doesn't have (optional outputs with no
+  file: bodies that don't touch; 151 rows of 0 W on the enclosure), marks them `absent`
+  in results.json; the add-in keeps them out of the goal table, tree and equation page
+  (equations still count them as 0; a goal naming only those says "not in the mesh").
+  The General page's gravity list held the domain faces (`y-`), found no `-y` there and
+  saved its first item `x-` on OK, which the import refuses (found 9 Dec 2026: a cloned
+  study kept its old config, built by hand with the old mesh); now `-x`...`+z`, and a
+  value it can't show is kept. Checker 174 PASS.
+- **Cut plots, 9 Dec 2026 (uncommitted; phase 3 step 2, the user's choice: fixed planes,
+  temperature).** cht-steady **0.19.0**: `plots.planes` (name, normal x/y/z, at_m), one
+  `surfaces` function object per region (`plots_<region>`, cuttingPlane, `interpolate
+  false`, legacy ASCII VTK, writeControl onEnd: written under a settle stop too).
+  `results/plots.py` reads them; `foamtools plot <case>` draws PNGs (matplotlib, a new
+  dependency: `pip install -e .[dev]` again); `results --json` draws and lists them.
+  composite_wall_stl carries two planes (VERIFIED in WSL, same digits; fixture with the
+  planes, `fixture` keeps `plots_*`): in-plane within 1.4e-3 K of exact. heated_cube on 4
+  processes: planes cover the cross-section to 0.007 %. Choices `plots` (default true):
+  three planes through the body with the most heat. Add-in **0.9.0**: a Cut plots tab in
+  the results window; checker section 18: 167 PASS. Not yet: a v2512 tutorial check of
+  the `surfaces` entries, a Mac run, tried in SOLIDWORKS.
+- **Surface goals, 9 Dec 2026 (uncommitted; phase 3 step 1).** cht-steady **0.18.0**: a
+  face group's `goal` (Flow Simulation's goals on faces): `T_mean_`/`T_max_<goal>`
+  (surfaceFieldValue areaAverage/max) and `Q_<goal>` (wallHeatFlux, into the solid; on an
+  orthotropic solid summed from the neighbours' sides, `Q_<goal>_from_<nbr>`) over the
+  patches of the solid's groups with that goal; optional, not settle-watched. First built
+  as outputs for every group; changed to a `goal` key (a goal can span groups and share a
+  face with a source; no outputs nobody asked for). face_source_wall and
+  face_emissivity_gap carry goals, VERIFIED in WSL (same digits; fixtures re-recorded).
+  Choices `surface_goals` (name: faces of one body), groups `<goal>` or `..._<goal>`. Add-in
+  **0.8.0**: Surface goal page and command (faces, as Flow Simulation's), Surface goals group,
+  Insert surface goal on Goals; the outputs are goals. The 0.4.0 "Surface goals" page
+  (a whole contact, `Q_<A>_to_<B>`) renamed Contact goals (the user's choice 9 Dec 2026). Checker 162 PASS. Not yet: Mac runs at 0.18.0, tried in SOLIDWORKS.
+  Step 0 (the enclosure study run from the add-in, built at 0.17.0) done 9 Dec 2026:
+  settled by the watcher, balance 3.3e-4 (numbers in CLAUDE.local.md).
+- **Emissivity per face, 9 Dec 2026 (uncommitted; the user's report: radiative surfaces
+  go on faces, not bodies).** cht-steady **0.16.0** (v2412 only): `regions.<solid>.faces`,
+  named solids in a solid's ASCII STL, each with its own emissivity. After snappy:
+  snappy's faceZones removed, a topoSet `searchableSurfaceToFaceZone` zone per group,
+  `splitMeshRegions -useFaceZones` (patches `<solid>_<group>_<a>_to_<b>`); BCs, emissivities
+  and outputs (summed over the pieces) follow. New problem `face_emissivity_gap` (24th)
+  VERIFIED in WSL (faces 1.6e-5 K, heat 1.7e-10 W; without face groups 1.39 K off); fixture
+  from that run. Other cases identical apart from the version. `geometry solidworks`
+  records each body's faces (`faces: [{area_m2, triangles}]`, IFace2.GetArea; triangles
+  read face by face); `geometry import --choices` finds the choices' `faces` (body, area,
+  a point) among them (`geometry/faces.py`) and writes grouped STLs + `faces:`; not found:
+  TODO. Add-in **0.5.0**: the Radiative surface page takes faces (swSelFACES), the tree lists
+  them beside bodies, a click selects them; `check/` section 14 (faces made per triangle
+  in a real export's manifest): 133 PASS. Also: the tree, pane and dialogs scaled by
+  SOLIDWORKS' window DPI over WinForms' (tiny text on the user's 200 % display; checked at
+  factor 2: 134 PASS), the tab bitmap at GetImageSize's small size. First try in
+  SOLIDWORKS: icon right, text still small (measured at ConnectToSW, before the frame
+  existed?); now measured per window, the result written in the task pane, and the tree
+  and pane re-measured every 1.5 s (the user views the PC over Remote Desktop from a
+  MacBook with Retina scaling: the scale can change on reconnect while WinForms keeps
+  the sign-in DPI). Second try: still small. Read from Windows: SOLIDWORKS per-monitor
+  aware, its window and its process's system DPI both 192, so WinForms draws at 192 and
+  the factor was rightly 1; the culprit is WinForms' default font (DEFAULT_GUI_FONT, 11 px
+  at any DPI: ~4 pt at 192) and 96-DPI pixel sizes. Now: default-derived fonts become
+  Segoe UI 9 pt, sizes x window DPI / 96, point fonts x window DPI / DC DPI (`Dpi.cs`).
+  Checker 136 PASS. Confirmed in SOLIDWORKS by the user 9 Dec 2026: text the right size.
+  A part shown as changed as soon as it opens: the pane now says when the save flag was
+  set (IModelDoc2.GetSaveFlag before/after the tree's tab, then 30 s); on the user's part
+  it was already set before the add-in did anything (SOLIDWORKS' own, 9 Dec 2026).
+  Face picking tried by the user 9 Dec 2026: a face surface made and rendered, but a click
+  in the tree highlighted nothing. MultiSelect2 given an object[] selects nothing (bodies
+  too: the tree's body highlight and the pages' prefilled boxes never worked); given
+  DispatchWrapper[] it does (tried on the live part from a probe exe, 3 of 3 selected).
+  The tree names items by their setting only (bodies, faces, areas in the tooltip; the
+  user's direction 9 Dec 2026). Add-in **0.6.0** (9 Dec 2026): a Domain page (box + each
+  face open / adiabatic wall / wall at a T / mounting face; moved off General), the box
+  drawn as six see-through temporary bodies while it's open (IModeler.CreateBodyFromBox3,
+  IBody2.Display3/Hide; tried on the live part: 6 shown, no feature added, save flag
+  unchanged), tree items Computational domain + Boundary conditions. Choices
+  `boundaries` (per face, rendered `wall_x_plus` etc.; one face must stay open). Checker
+  147 PASS. Confirmed in SOLIDWORKS by the user 9 Dec 2026 (page, box drawn). Not yet: picking faces in SOLIDWORKS (by hand),
+  a Mac run of face_emissivity_gap. Needs a fresh export (old ones have no faces).
+- **cht-steady 0.15.0, 8 Dec 2026 (uncommitted, v2412 only):** orthotropic solids
+  (`k_W_per_mK: [kx, ky, kz]`, global axes): `constAnIso` transport + cartesian
+  `coordinateSystem`, `directionalSolidThermo` on their coupled walls; their `Q_` on
+  coupled walls read from the neighbour (wallHeatFlux uses |k| on solids), so no
+  heat-carrying boundary of their own and no two touching (stl domain faces: Allrun
+  check). For a circuit board (55/55/2). New problem `orthotropic_wall_stl` (21st)
+  VERIFIED in WSL (faces 6e-7 K, heat 4e-11 W; isotropic kappa at the contact: 121 K
+  off); fixture from that run. Mac-confirmed 9 Dec 2026.
+- **SOLIDWORKS add-in 0.4.0, 8 Dec 2026 (uncommitted; checked outside SOLIDWORKS, not
+  yet loaded; Flow Simulation parity phase 2):** named radiative surfaces (choices
+  `surfaces` + a body's `surface`, rendered as its emissivity with the name in a comment;
+  Blackbody 1 / Whitebody 0 pre-defined; the user's in `%APPDATA%\foamtools\surfaces.json`);
+  goals as Flow Simulation's: volume (T_max_/T_mean_), surface (`Q_<A>_to_<B>`,
+  `T_<A>_to_<B>`), global, equation goals (choices `equation_goals`, worked out in the
+  add-in by `Equation.cs`: + - * / ^, min, max, abs, sum over globs, `{name}`) first in
+  the tree, goal table and CSV; goal ticks on the heat source page; the tree's Insert and
+  Delete all per group (its menu always showed "Insert…" and a greyed Delete all: it read
+  `Visible` while opening, which is false until shown; fixed); Goals and Equation goal on the
+  tab. `check/` sections 9-13: 151 PASS on a real export + finished case (122 on the export
+  alone); 13 drives the tree in a window (its menu per group, a double click by mouse
+  messages, Delete all's question answered No then Yes). Whitebody (ε 0) verified by
+  `whitebody_gap` (23rd problem).
+- **SOLIDWORKS add-in 0.3.0, 8 Dec 2026 (uncommitted; checked outside SOLIDWORKS, not
+  yet loaded):** several studies per configuration (Flow Simulation's projects:
+  `<conf>\studies\<study>\` sharing `<conf>\export`, `active_study.txt`, choices
+  `title`; clone, rename, activate, delete to the Recycle Bin in the tree's Studies
+  group), a Run dialog (host from `foamtools hosts`, processes, check + build first;
+  follows the job by `status` every minute, then pull + results), Run / Results / Clone
+  study on the tab. `check/` sections 6-7 (studies, Run dialog parsing): 71 PASS.
+- **SOLIDWORKS add-in 0.2.0, 8 Dec 2026 (uncommitted; built, not yet loaded in
+  SOLIDWORKS; the user's direction: parity with Flow Simulation for the enclosure, set up
+  by picking bodies in the GUI):** the setup is a choices file (`docs/choices-format.md`,
+  `geometry/choices.py`) that `geometry import --choices` renders into the config
+  (survey -> `facts.json` beside the STLs -> render; Flow Simulation's K/W contact
+  resistances times the areas found; a mounting face at the bodies even in a chosen
+  domain). In SOLIDWORKS: a foamtools CommandManager tab (General, Leave out, Material,
+  Heat source, Radiative surface, Contact resistance, Mesh level) opening PropertyManager
+  pages with solid-body selection boxes; a study tree in a FeatureManager tab per
+  document (click selects the bodies, double click edits, Delete); the task pane runs
+  the steps; `results --json` feeds a goal table (goals ticked, in the choices) and the
+  tree. Every API name checked by reflection on interop 34.4.1.1011 and in the installed
+  help. `check/` passes (49 checks) on a real 12-body export with a full choices file: 0 TODO,
+  `foamtools check` passes, the same config twice; the rendered case equals the
+  hand-made Flow Simulation 14 config apart from the orthotropic PCB and Flow
+  Simulation's own domain. Selecting bodies in assemblies (component bodies) is
+  untried. First load in SOLIDWORKS (8 Dec 2026): tab, pane and choices work; the study
+  tree's tab never showed (made with `swFeatMgrPaneTop`, the hidden upper pane of a
+  split FeatureManager; the help's tab example needs `swFeatMgrPaneBottom`): fixed, to
+  try.
+- **SOLIDWORKS add-in shell 0.1.0, 8 Dec 2026 (superseded by 0.2.0):** `tools/solidworks-addin/`, C# .NET Framework 4.8 (the interop
+  assemblies are runtime v4.0.30319), a task pane per the API help's add-in and .NET
+  controls examples (contract and signatures checked in the installed help and interop
+  34.4.1.1011). Buttons run the CLI (geometry solidworks + import/draft, check, build,
+  push + run --clean, status, pull, results) in a study folder beside the document,
+  `<doc>.foamtools/<configuration>/`; the config is never replaced. Installing needs
+  RegAsm as administrator (the user's step). `check/` (a small exe) passes without
+  SOLIDWORKS: quoting, paths, import + draft + check through the runner, the pane drawn
+  at 300 px.
+- **Draft configs from CAD, 8 Dec 2026 (uncommitted; the first step towards a
+  SOLIDWORKS add-in, the user's direction: a companion before the add-in):** `geometry
+  solidworks` records each body's material (its own, else the part's) and its k, rho, cp
+  from SOLIDWORKS' .sldmat databases (installed lang/<language>/sldmaterials and the
+  Material Databases folders); `geometry import --config` writes a draft config: CAD
+  materials, a level per body (wall thickness = area-weighted median inward ray depth, 1.25
+  cells across; fin channels 8 cells across the gap; max 5; first rule, 2 cells across
+  2V/A, gave a real enclosure 4.96 M cells and failed unsplit checkMesh on 2 skew faces), a domain (one model
+  length around, two above), outside air above the bodies, enclosed spaces (voxel grid,
+  surface voxels block, run-based labelling) as sealed fluids, flat contacts with areas
+  (coplanar opposed faces rasterised) as commented interfaces, overlaps reported. On
+  a real enclosure part (8 Dec 2026, read-only): all five resistance contact areas equal to
+  the hand-measured ones (e.g. 431.7, 2640, 190.5, 142.7 mm2), the internal air found
+  (500 cm3), lid level 4, PCB/SoC 5; the filled-in draft builds. Not yet meshed.
+- **cht-steady 0.14.1, 8 Dec 2026 (uncommitted):** the heat conducted through an open
+  face settles on its half-window means (`system/settle` flag `mean`), like `H_`/`Q_rad_`:
+  an enclosure run went on to endTime held only by that series (0.07 W swing per window
+  under the plume, limit 0.02 W) while every T held to 0.002 K. `watch` lists moving
+  series first and folds absent ones into one line (it was cut to the terminal and hid
+  the culprit): **the user must run `foamtools setup`**. Only settle files change.
+- **cht-steady 0.14.0, 8 Dec 2026, committed 857e039 (v2412 only):** sealed fluids in stl
   mode (`regions.<fluid>.sealed: true`): air enclosed by STL bodies (an enclosure's
   internal air) solved as a fluid beside the one outside fluid. Open domain faces skip
   sealed fluids (written as adiabatic no-slip walls there; pressure level from
@@ -214,7 +428,7 @@ Verification reference values are generated, never typed: in
   checks after splitMeshRegions that sealed fluids have 0 faces on open patches and the
   outside fluid some. New problem `sealed_cavity` (20th: conjugate_cavity_stl sealed,
   open air above an insulating cap) VERIFIED in WSL (Nu 2.08750 / 2.08723, 2.08 ±
-  0.062; balance 6.2e-5); fixture from that run. Mac confirmation to do. Other cases
+  0.062; balance 6.2e-5); fixture from that run. Mac-confirmed 9 Dec 2026 (0.15.0). Other cases
   identical to 0.13.3 apart from the version.
 - **foamtools 0.2.0 hardening, 8 Dec 2026 (uncommitted; recipe output unchanged, cht-steady
   0.13.3):** a bug hunt over the CLI, studies, geometry, config, results and the helper;
@@ -399,7 +613,23 @@ Verification reference values are generated, never typed: in
   the Mac (read back 8 Dec 2026: 6.6e-4 K vs 0.01 K, 1.0e-6 W vs 2e-4 W).
 - 18th: reradiating_walls (0.13.0), verified in WSL (fixture from that run) and on the Mac (0.13.3).
 - 19th: reradiating_walls_coarse (0.13.2), verified in WSL (fixture from that run) and on the Mac (0.13.3).
-- 20th: sealed_cavity (0.14.0), verified in WSL (fixture from that run); Mac not yet.
+- 20th: sealed_cavity (0.14.0), verified in WSL (fixture from that run) and on the Mac (0.15.0).
+- 21st: orthotropic_wall_stl (0.15.0), verified in WSL (fixture from that run) and on the Mac.
+- 22nd: orthotropic_radiating_gap (0.15.0: orthotropic solids beside radiating air),
+  verified in WSL 8 Dec 2026 (radiating_gap's digits: 1.4e-5 K, 2.8e-7 W; |k|: 1.7 K
+  off); fixture from that run; Mac VERIFIED 9 Dec 2026, same digits.
+- 25th: face_source_wall (0.17.0: a surface heat source on a face group between two
+  walls, k 1 and 10), verified in WSL 9 Dec 2026 (interface 9.8e-3 K, split 2.04e-8 W:
+  the half-cell shift; tolerances 0.05 K, 1e-7 W, generated heat 7.5e-9 W); fixture from
+  that run; Mac VERIFIED 9 Dec 2026, same digits.
+- 24th: face_emissivity_gap (0.16.0: face groups; radiating_gap with two faces of
+  wall_a at their own emissivity and a contact resistance inside), verified in WSL 9 Dec
+  2026 (faces 1.6e-5 K, heat 1.7e-10 W; tolerances 0.05 K / 6.25e-8 W); fixture from that
+  run. Mac not yet.
+- 23rd: whitebody_gap (0.15.0, no recipe change: radiating_gap with B's gap face at
+  emissivity 0, a white body; exact: conduction alone), verified in WSL 8 Dec 2026 (faces
+  6e-7 K, heat 1.2e-9 W, radiation 1.1e-9 W; B black: 3.5 K off); fixture from that run;
+  Mac VERIFIED 9 Dec 2026, same digits.
 - 16th and 17th: radiating_gap (0.12.0, verified in WSL; fixture from that run) and
   radiating_channel (0.12.0, verified on the Mac); both Mac-confirmed again at 0.13.3.
 - **Version discipline is enforced:** `tests/test_build_fingerprints.py` rebuilds all
@@ -485,6 +715,15 @@ Verification reference values are generated, never typed: in
 - Local v2412 (conda) loaded the dummy Pstream ("cannot be used in parallel mode"):
   its binaries look in `lib/sys-mpich`, the package ships `lib/mpich-3.3`. Fixed with
   `ln -s mpich-3.3 ~/of/lib/sys-mpich` (redo after a reinstall). 4 processes locally.
+- A pull unpacked into a OneDrive folder (the add-in's study folder) let OneDrive start
+  uploading the new files; Windows then refused the rename into place (WinError 5) and
+  the clean-up deleted the 5.9 GB download (9 Dec 2026). `pull` now unpacks in the temp
+  folder when it is on the same volume, retries refused renames for 30 s, and keeps a
+  download it can't move (the error says where). `build --overwrite` (and a
+  pull's `.previous`, a rebuilt study's dropped cases) hit the same lock deleting a case
+  built a minute earlier in the add-in's study folder: `remove_tree` retries for 30 s.
+  The lasting refusal was an emptied folder OneDrive had marked read-only (Windows won't
+  delete a read-only folder; plain `shutil.rmtree` fails on one): it clears the mark.
 - log.remote is written by the job and the settle watcher: open it for appending
   (`>>`), or one overwrites the other.
 
@@ -627,6 +866,11 @@ Verification reference values are generated, never typed: in
   a 200 mm still-air cavity of 20 mm cells, 0.002 converged exactly (0.13.2).
 - fvDOM allocates 4 nPhi nTheta rays in 3D, 4 nPhi in 2D, 2 in 1D ("Allocated N rays" in the log);
   each is a cell field, so count them in the memory budget.
+- An STL face lying exactly on a domain face takes that boundary's faces into the STL's
+  stray (adiabatic) patch: the fixed-T boundary silently vanished and everything sat at
+  400 K (face_emissivity_gap's first run). STL bodies must reach past the domain.
+- snappy writes a faceZone per region pair; with `splitMeshRegions -useFaceZones` they
+  rename every interface `<a>_to_<b>_<a>_to_<b>`: remove them before adding face groups.
 - foam-remote.sh `watch` puts a transient run's U/h residuals in a `-` row: the
   transient solver prints them before "Solving for fluid region"; fix when transient
   fluids come back.
@@ -635,6 +879,8 @@ Verification reference values are generated, never typed: in
 
 - Project work (an electronics enclosure: config, runs, reports) is tracked in
   `CLAUDE.local.md`, git-ignored: no project names or results in this file.
-- Mac run outstanding: sealed_cavity (0.14.0). Otherwise none: composite_wall_fill and heated_cube VERIFIED there at 0.13.3,
-  a study queued there, and transient_slab's run read back VERIFIED (8 Dec 2026).
+- Mac runs outstanding: face_emissivity_gap (0.16.0; commands in its README).
+  face_source_wall VERIFIED there at 0.17.0 (9 Dec 2026), the WSL run's digits.
+  sealed_cavity, orthotropic_wall_stl, orthotropic_radiating_gap and whitebody_gap
+  VERIFIED there at 0.15.0 (9 Dec 2026), the WSL runs' digits.
 - Keep this section current when a milestone lands.

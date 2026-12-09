@@ -50,6 +50,10 @@ def test_problems_found():
         "buoyant_annulus",
         "composite_wall_stl",
         "sealed_cavity",
+        "orthotropic_wall_stl",
+        "orthotropic_radiating_gap",
+        "whitebody_gap",
+        "face_emissivity_gap",
     }
 
 
@@ -385,6 +389,97 @@ def test_composite_wall_stl_matches_blocks_version():
     _, hi = bounds(read_stl(problem / stl.regions["heater"].stl))
     lo, _ = bounds(read_stl(problem / stl.regions["spreader"].stl))
     assert hi[0] == lo[0] == pytest.approx(p.L_A)  # the two STLs share the interface plane
+
+
+def test_orthotropic_wall_stl_is_composite_wall_stl_along_z():
+    from foamtools.geometry.stl import bounds, read_stl
+
+    problem = ROOT / "verification" / "orthotropic_wall_stl"
+    m = load_analytic(problem)
+    p = m.params()
+    base = get_recipe("cht-steady").validate(
+        load_config(ROOT / "verification/composite_wall_stl/case.yaml")[0]
+    )
+    cfg = get_recipe("cht-steady").validate(load_config(problem / "case.yaml")[0])
+    heater = cfg.materials[cfg.regions["heater"].material]
+    assert list(heater.k_W_per_mK) == list(m.K_HEATER)
+    assert p.k_A == m.K_HEATER[2]  # heat flows along z
+    assert cfg.materials["spreader_al"] == base.materials["spreader_al"]
+    assert cfg.interfaces == base.interfaces
+    assert cfg.boundaries["cold_end"].condition == base.boundaries["cold_end"].condition
+    assert cfg.regions["heater"].power_W == pytest.approx(m.power(p))
+    d = cfg.geometry.domain
+    assert d.max_m[2] - d.min_m[2] == pytest.approx(p.L_A + p.L_B)
+    assert (d.max_m[0] - d.min_m[0]) * (d.max_m[1] - d.min_m[1]) == pytest.approx(p.area)
+    _, hi = bounds(read_stl(problem / cfg.regions["heater"].stl))
+    lo, _ = bounds(read_stl(problem / cfg.regions["spreader"].stl))
+    assert hi[2] == lo[2] == pytest.approx(p.L_A)  # the two STLs share the interface plane
+
+
+def test_orthotropic_radiating_gap_is_radiating_gap_with_walls_cut():
+    """Each wall cut in two, the inner half orthotropic with k along x = the wall's k:
+    the physics (and so the exact answer) is radiating_gap's."""
+    problem = ROOT / "verification" / "orthotropic_radiating_gap"
+    m = load_analytic(problem)
+    p = m.Params()
+    recipe = get_recipe("cht-steady")
+    base = recipe.validate(load_config(ROOT / "verification/radiating_gap/case.yaml")[0])
+    cfg = recipe.validate(load_config(problem / "case.yaml")[0])
+    assert m.solve() == load_analytic(ROOT / "verification" / "radiating_gap").solve()
+    for wall, k_inner, outer in (
+        ("wall_a", m.K_A_INNER, "wall_a_out"),
+        ("wall_b", m.K_B_INNER, "wall_b_out"),
+    ):
+        assert list(cfg.materials[cfg.regions[wall].material].k_W_per_mK) == list(k_inner)
+        assert k_inner[0] == base.materials[base.regions[wall].material].k_W_per_mK
+        assert cfg.materials[cfg.regions[outer].material].k_W_per_mK == k_inner[0]
+        assert cfg.regions[wall].emissivity == base.regions[wall].emissivity
+        (lo, hi), (olo, ohi) = cfg.regions[wall].box_m, cfg.regions[outer].box_m
+        (blo, bhi) = base.regions[wall].box_m
+        assert (min(lo[0], olo[0]), max(hi[0], ohi[0])) == pytest.approx((blo[0], bhi[0]))
+        assert hi[0] == olo[0] or ohi[0] == lo[0]  # the halves touch
+    assert cfg.regions["gap"] == base.regions["gap"]
+    assert cfg.physics == base.physics and cfg.run == base.run
+    for b in ("hot", "cold"):
+        assert cfg.boundaries[b].condition == base.boundaries[b].condition
+    assert p.t_a == p.t_b == 0.005
+
+
+def test_whitebody_gap_is_radiating_gap_with_b_white():
+    """Only B's gap-face emissivity differs from radiating_gap (0.6 -> 0), and the exact
+    answer is conduction alone: radiating_gap's solution as eps_b -> 0."""
+    problem = ROOT / "verification" / "whitebody_gap"
+    m = load_analytic(problem)
+    recipe = get_recipe("cht-steady")
+    base = recipe.validate(load_config(ROOT / "verification/radiating_gap/case.yaml")[0])
+    cfg = recipe.validate(load_config(problem / "case.yaml")[0])
+    assert cfg.regions["wall_b"].emissivity == 0.0 == m.params().eps_b
+    assert cfg.regions["wall_a"].emissivity == base.regions["wall_a"].emissivity == m.params().eps_a
+    assert cfg.regions["wall_b"].model_copy(update={"emissivity": 0.6}) == base.regions["wall_b"]
+    assert cfg.regions["wall_a"] == base.regions["wall_a"]
+    assert cfg.regions["gap"] == base.regions["gap"]
+    assert cfg.materials == base.materials and cfg.boundaries == base.boundaries
+    assert cfg.physics == base.physics and cfg.run == base.run
+    rg = load_analytic(ROOT / "verification" / "radiating_gap")
+    from dataclasses import replace
+
+    nearly = rg.solve(replace(m.params(), eps_b=1e-12))
+    for k, v in m.solve().items():
+        assert nearly[k] == pytest.approx(v, rel=1e-9, abs=1e-12), k
+
+
+def test_whitebody_gap_writes_emissivity_zero(tmp_path):
+    """0 is written as 0 (not dropped for a default): B's gap face reflects everything."""
+    from foamlib import FoamFile
+
+    problem = ROOT / "verification" / "whitebody_gap"
+    raw, base_dir = load_config(problem / "case.yaml")
+    recipe = get_recipe("cht-steady")
+    case = recipe.generate(raw, tmp_path / "whitebody_gap", git=GIT, base_dir=base_dir)
+    props = FoamFile(case / "constant" / "gap" / "boundaryRadiationProperties")
+    assert props["gap_to_wall_b"]["emissivity"] == 0.0
+    assert props["gap_to_wall_b"]["absorptivity"] == 0.0
+    assert props["gap_to_wall_a"]["emissivity"] == 0.8
 
 
 # -- mesh-study problems: the coarse config is the parent problem's physics -------------

@@ -11,10 +11,18 @@ from pathlib import Path
 from typing import Any
 
 from foamtools.config.schema import CaseConfig, DomainFaces, SurfaceFaces
-from foamtools.geometry.stl import interior_point, open_edges, read_stl, scaled, write_stl
+from foamtools.geometry.stl import (
+    interior_point,
+    open_edges,
+    read_stl,
+    read_stl_groups,
+    scaled,
+    write_stl,
+)
 from foamtools.recipes.base import RecipeError
 from foamtools.recipes.cht_steady import template
 from foamtools.recipes.cht_steady.blocks import FACE_VERTICES
+from foamtools.recipes.cht_steady.topology import face_sources, face_zones
 
 
 def background_cells(cfg: CaseConfig) -> tuple[int, int, int]:
@@ -103,7 +111,91 @@ def write_surfaces(cfg: CaseConfig, case_dir: Path, source) -> dict[str, list[fl
             raise RecipeError(f"regions.{name}.stl: no point inside it within the domain")
         write_stl(out / f"{name}.stl", name, tris)
         points[name] = [round(c, 12) for c in p]
+        _write_face_groups(cfg, name, source, out)
     return points
+
+
+def _write_face_groups(cfg: CaseConfig, name: str, source, out: Path) -> None:
+    """constant/triSurface/<region>_<group>.stl: the triangles of each face group the
+    region names (a named solid in its ASCII STL), scaled to metres, for topoSet."""
+    region = cfg.regions[name]
+    if not region.faces:
+        return
+    groups = read_stl_groups(source(region.stl))
+    known = ", ".join(sorted(groups)) or "none: a binary STL has no names"
+    for zone, owner, group in face_zones(cfg):
+        if owner != name:
+            continue
+        if not groups.get(group):
+            raise RecipeError(
+                f"regions.{name}.faces.{group}: {region.stl} has no solid named {group!r} "
+                f"(its named solids: {known})"
+            )
+        write_stl(out / f"{zone}.stl", zone, scaled(groups[group], cfg.geometry.scale))  # type: ignore[union-attr]
+
+
+def face_zone_dict(cfg: CaseConfig) -> dict[str, Any] | None:
+    """system/topoSetDict.faceGroups: a faceZone per face group, of the mesh faces whose
+    cell-to-cell line crosses the group's triangles (searchableSurfaceToFaceZone; entry
+    names as v2412's searchableSurfaceToFaceZone.H and tutorial pisoFoam/RAS/cavity's
+    topoSetDict). None without face groups."""
+    zones = face_zones(cfg)
+    if not zones:
+        return None
+    return {
+        "actions": [
+            {
+                "name": zone,
+                "type": "faceZoneSet",
+                "action": "new",
+                "source": "searchableSurfaceToFaceZone",
+                "surfaceType": "triSurfaceMesh",
+                "surfaceName": f"{zone}.stl",
+            }
+            for zone, _, _ in zones
+        ]
+    }
+
+
+def source_set_dict(cfg: CaseConfig, region: str) -> dict[str, Any] | None:
+    """system/<region>/topoSetDict (topoSet -region <region>, after splitMeshRegions):
+    for each face group of the region with a surface heat source, the cellZone
+    ``<zone>_source`` of the cells beside its faces: the group's patches
+    (``<zone>_<region>_to_<nbr>``, one per neighbour; patchToFace ``patches``), their
+    owner cells (faceToCell ``option owner``: a boundary face's only cell), then
+    setToCellZone. Entry names as v2412's patchToFace.H and faceToCell.H and tutorial
+    simpleCar's topoSetDict. None if the region has no surface sources."""
+    zones = [z for z, r, _ in face_sources(cfg) if r == region]
+    if not zones:
+        return None
+    others = [n for n in cfg.regions if n != region]
+    actions: list[dict[str, Any]] = []
+    for zone in zones:
+        actions += [
+            {
+                "name": f"{zone}_faces",
+                "type": "faceSet",
+                "action": "new",
+                "source": "patchToFace",
+                "patches": [f"{zone}_{region}_to_{n}" for n in others],
+            },
+            {
+                "name": f"{zone}_cells",
+                "type": "cellSet",
+                "action": "new",
+                "source": "faceToCell",
+                "set": f"{zone}_faces",
+                "option": "owner",
+            },
+            {
+                "name": f"{zone}_source",
+                "type": "cellZoneSet",
+                "action": "new",
+                "source": "setToCellZone",
+                "set": f"{zone}_cells",
+            },
+        ]
+    return {"actions": actions}
 
 
 def stl_solids(cfg: CaseConfig) -> list[str]:

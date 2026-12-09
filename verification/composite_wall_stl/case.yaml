@@ -51,3 +51,8 @@ run:
   iterations: 2000
   write_interval: 500
   convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }
+
+plots:  # cut plots (0.19.0), checked against the exact profile by the tests
+  planes:
+    - { name: along, normal: y, at_m: 0.00025 }  # the whole wall, a cell's T at its x
+    - { name: across, normal: x, at_m: 0.0101 }  # one face: the cut cell's T, centre 10.25 mm

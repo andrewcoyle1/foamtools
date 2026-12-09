@@ -31,17 +31,37 @@ assembly instead (8 Dec 2026: lid, gasket and tray boxes equal to a Fusion expor
 facet's fins documented: each body's triangles are oriented from their shared edges
 (stl.orient: outward, a void's shell inward) and must form a closed surface.
 
+Materials, checked in the installed interop libraries (SOLIDWORKS 2026, 8 Dec 2026):
+IBody2.GetMaterialPropertyName(ConfigName, out Database) -> name (a body's own material;
+'' if none), IPartDoc.GetMaterialPropertyName2(ConfigName, out Database) (the part's),
+IComponent2.ReferencedConfiguration, IComponent2.GetModelDoc2(),
+ISldWorks.GetExecutablePath(), GetCurrentLanguage(), GetUserPreferenceStringValue(
+swFileLocationsMaterialDatabases = 28, swconst). The properties are read from the
+material database files (.sldmat: XML; per material, physicalproperties KX, DENS, C in
+SI units, as the installed "solidworks materials.sldmat" holds them): the installed
+ones in <install>/lang/<language>/sldmaterials and the folders in Options, File
+Locations, Material Databases. Run on a real part 8 Dec 2026: a body's own material
+came back as (name, database), the part's needed a by-reference out argument.
+
 Found on the first real run (SOLIDWORKS 2026 SP4.1, 8 Dec 2026): GetTessellation needs
 an empty VARIANT, not None; and ISldWorks.CommandInProgress (in the installed type
 library) set while reading facets makes them ~7x faster in a SOLIDWORKS with a window,
 with the same triangles. It is put back as it was afterwards.
+
+Faces (9 Dec 2026): the triangles are read face by face (IBody2.GetFaces order), so the
+manifest records each face as a run of them, with IFace2.GetArea() (m2; checked in the
+installed interop 34.4.1.1011): ``faces: [{area_m2, triangles}, ...]``. ``geometry import
+--choices`` finds a face the add-in picked (its body, area and a point on it) among
+them, and writes the body's STL with that face in a named group.
 """
 
 from __future__ import annotations
 
 import math
 import re
+import xml.etree.ElementTree as ET
 from fnmatch import fnmatchcase
+from pathlib import Path
 
 from foamtools.geometry.cadexport import Export, Tri, box_of, centroid
 from foamtools.geometry.stl import orient as _orient
@@ -51,6 +71,9 @@ PROGID = "SldWorks.Application"
 DOC_PART, DOC_ASSEMBLY = 1, 2  # swDocumentTypes_e
 SOLID_BODY = 0  # swBodyType_e.swSolidBody
 MATCH_FACET_TOPOLOGY = 0  # swTesselationMatchType_e (sic)
+MATERIAL_FOLDERS = 28  # swUserPreferenceStringValue_e.swFileLocationsMaterialDatabases
+# .sldmat physical properties foamtools uses, and the config keys they become
+PROPERTIES = {"KX": "k_W_per_mK", "DENS": "rho_kg_per_m3", "C": "cp_J_per_kgK"}
 
 
 class BadMesh(RecipeError):
@@ -134,9 +157,111 @@ def _bodies3(comp):
         return _call(comp, "GetBodies3", SOLID_BODY, out)
 
 
-def bodies(doc):
-    """(body, transform or None, owner label, default name) for every solid body, and
-    the list of what was left out (hidden, suppressed, not solid)."""
+def _with_out_string(obj, method, *args) -> tuple[str, str]:
+    """(result, out string) of a call whose last argument is an out BSTR: early binding
+    returns both; late binding needs a by-reference VARIANT for it."""
+    try:
+        got = _call(obj, method, *args)
+    except Exception:  # noqa: BLE001  (late binding: "Parameter not optional")
+        import pythoncom
+        import win32com.client
+
+        out = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, "")
+        return str(_call(obj, method, *args, out) or ""), str(out.value or "")
+    if isinstance(got, tuple) and len(got) == 2:
+        return str(got[0] or ""), str(got[1] or "")
+    return str(got or ""), ""
+
+
+def material_of(body, config: str, owner_doc=None, owner_config: str = "") -> tuple[str, str]:
+    """(material, database) of a body in a configuration: its own, else its part's;
+    ('', '') if neither has one."""
+    name, db = _with_out_string(body, "GetMaterialPropertyName", config)
+    if not name and owner_doc is not None:
+        try:
+            name, db = _with_out_string(owner_doc, "GetMaterialPropertyName2", owner_config)
+        except Exception:  # noqa: BLE001  (an assembly, or a doc without materials)
+            return "", ""
+    return name, db
+
+
+class MaterialDatabases:
+    """SOLIDWORKS' material databases (.sldmat), read when first needed."""
+
+    def __init__(self, folders: list[Path]):
+        self.folders = folders
+        self._files: dict[str, Path] | None = None
+        self._read: dict[Path, ET.Element | None] = {}
+
+    @classmethod
+    def of(cls, app) -> MaterialDatabases:
+        """The installed databases and the folders set in SOLIDWORKS' options."""
+        folders: list[Path] = []
+        try:
+            exe = str(_call(app, "GetExecutablePath") or "")
+            lang = str(_call(app, "GetCurrentLanguage") or "english")
+            if exe:
+                folders.append(Path(exe) / "lang" / lang / "sldmaterials")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            pref = str(_call(app, "GetUserPreferenceStringValue", MATERIAL_FOLDERS) or "")
+            folders += [Path(f.strip()) for f in pref.split(";") if f.strip()]
+        except Exception:  # noqa: BLE001
+            pass
+        return cls(folders)
+
+    def _database(self, name: str) -> ET.Element | None:
+        if self._files is None:
+            self._files = {}
+            for folder in self.folders:
+                if folder.is_dir():
+                    for f in sorted(folder.glob("*.sldmat"), key=lambda f: f.name.lower()):
+                        self._files.setdefault(f.stem.lower(), f)
+        path = self._files.get(name.lower())
+        if path is None:
+            return None
+        if path not in self._read:
+            try:
+                self._read[path] = ET.parse(path).getroot()
+            except (OSError, ET.ParseError):
+                self._read[path] = None
+        return self._read[path]
+
+    def properties(self, material: str, database: str) -> dict:
+        """The material's thermal properties (config keys, SI), and a note on what's
+        missing: SOLIDWORKS leaves some out (its Silicon has no specific heat)."""
+        root = self._database(database)
+        if root is None:
+            return {"note": f"database '{database}' not found"}
+        found = next((m for m in root.iter("material") if m.get("name") == material), None)
+        if found is None:
+            return {"note": f"'{material}' not in database '{database}'"}
+        out: dict = {}
+        curves = []
+        props = found.find("physicalproperties")
+        for el in props if props is not None else ():
+            key = PROPERTIES.get(el.tag)
+            if key is None:
+                continue
+            try:
+                out[key] = float(el.get("value", ""))
+            except ValueError:
+                continue
+            if el.get("usepropertycurve") == "1":
+                curves.append(key)
+        if curves:
+            out["temperature_dependent"] = curves  # the constant value is recorded
+        missing = [k for k in PROPERTIES.values() if k not in out]
+        if missing:
+            out["note"] = "SOLIDWORKS has no " + ", ".join(missing)
+        return out
+
+
+def bodies(doc, configuration: str = ""):
+    """(body, transform or None, owner label, default name, (material, database)) for
+    every solid body, and the list of what was left out (hidden, suppressed, not
+    solid)."""
     found, skipped = [], []
     kind = _call(doc, "GetType")
     if kind == DOC_PART:
@@ -146,7 +271,8 @@ def bodies(doc):
             if not body.Visible:
                 skipped.append(f"{name} (hidden)")
                 continue
-            found.append((body, None, "", _body_name(name)))
+            material = _material_or_none(body, configuration, doc, configuration)
+            found.append((body, None, "", _body_name(name), material))
         return found, skipped, title
     if kind != DOC_ASSEMBLY:
         raise RecipeError("the active SOLIDWORKS document isn't a part or an assembly")
@@ -171,14 +297,31 @@ def bodies(doc):
             else:
                 visible.append(body)
         part = _base_name(cname)
+        conf = str(getattr(comp, "ReferencedConfiguration", "") or "")
+        model = None
         for body in visible:
             name = part if len(visible) == 1 else f"{part} {_body_name(body.Name)}"
-            found.append((body, comp.Transform2, cname, name))
+            if model is None:
+                try:
+                    model = _call(comp, "GetModelDoc2")
+                except Exception:  # noqa: BLE001
+                    model = None
+            material = _material_or_none(body, conf, model, conf)
+            found.append((body, comp.Transform2, cname, name, material))
     return found, skipped, title
 
 
-def _facets(body, tolerance_m: float | None) -> list[Tri]:
-    """The body's triangles, as the API's 'Tessellate a Body' example reads them."""
+def _material_or_none(body, config, owner_doc, owner_config) -> tuple[str, str]:
+    """material_of, or ('', '') if SOLIDWORKS can't say (an export doesn't stop for it)."""
+    try:
+        return material_of(body, config, owner_doc, owner_config)
+    except Exception:  # noqa: BLE001
+        return "", ""
+
+
+def _facets(body, tolerance_m: float | None) -> tuple[list[Tri], list[dict]]:
+    """The body's triangles, as the API's 'Tessellate a Body' example reads them, face
+    by face, and each face's area and number of triangles (in that order)."""
     tess = _call(body, "GetTessellation", _empty())
     if tess is None:
         raise BadMesh(f"body '{body.Name}': SOLIDWORKS returned no tessellation")
@@ -199,14 +342,17 @@ def _facets(body, tolerance_m: float | None) -> list[Tri]:
         return points[v]
 
     tris: list[Tri] = []
+    faces: list[dict] = []
     for face in _call(body, "GetFaces") or ():
+        start = len(tris)
         for facet in _call(tess, "GetFaceFacets", face) or ():
             fins = list(_call(tess, "GetFacetFins", facet) or ())
             if len(fins) != 3:
                 raise BadMesh(f"body '{body.Name}': a facet with {len(fins)} fins")
             ends = [tuple(_call(tess, "GetFinVertices", f)) for f in fins]
             tris.append(_chain(ends, body.Name, point))
-    return tris
+        faces.append({"area_m2": float(_call(face, "GetArea")), "triangles": len(tris) - start})
+    return tris, faces
 
 
 def _chain(ends, name, point) -> Tri:
@@ -227,8 +373,8 @@ def orient(tris: list[Tri], name: str) -> list[Tri]:
 
 
 def _read_body(body, xform, name: str, tol_m: float | None):
-    """(the body in the assembly's space, how it got there, its triangles, its mass
-    properties)."""
+    """(the body in the assembly's space, how it got there, its triangles, its faces
+    (area, triangles: :func:`_facets`), its mass properties)."""
     work = body
     placement = "as in the part"
     if xform is not None:
@@ -236,11 +382,12 @@ def _read_body(body, xform, name: str, tol_m: float | None):
         if work is None or not _call(work, "ApplyTransform", xform):
             raise RecipeError(f"body '{name}': couldn't move it into the assembly's space")
         placement = "component transform applied"
-    tris = orient(_facets(work, tol_m), name)
+    tris, faces = _facets(work, tol_m)
+    tris = orient(tris, name)  # turns triangles, keeps their order: faces still match
     props = _call(work, "GetMassProperties", 1.0)
     if props is None or len(props) < 4:
         raise RecipeError(f"body '{name}': SOLIDWORKS gave no mass properties")
-    return work, placement, tris, props
+    return work, placement, tris, faces, props
 
 
 def _active_configuration(doc) -> str:
@@ -307,14 +454,14 @@ def export(
 
 def _export(app, doc, out, only, tolerance_mm, configuration, progress):
     try:
-        found, skipped, title = bodies(doc)
+        found, skipped, title = bodies(doc, configuration)
     except RecipeError:
         raise
     except Exception as exc:  # noqa: BLE001  (a COM error: SOLIDWORKS closed or busy)
         raise RecipeError(f"SOLIDWORKS failed while listing the bodies ({exc})") from None
     exp = Export(source="solidworks", document=str(title), tolerance_mm=tolerance_mm,
                  configuration=configuration or None, skipped=list(skipped))  # fmt: skip
-    names = [exp.name_for(name, owner) for _, _, owner, name in found]
+    names = [exp.name_for(name, owner) for _, _, owner, name, _ in found]
     unmatched = [o for o in only if not any(fnmatchcase(n, o) for n in names)]
     if unmatched:
         shown = ", ".join(sorted(names)[:30]) + (" ..." if len(names) > 30 else "")
@@ -326,14 +473,15 @@ def _export(app, doc, out, only, tolerance_mm, configuration, progress):
             if not only or any(fnmatchcase(n, o) for o in only)]  # fmt: skip
     # every facet is a call into SOLIDWORKS: with CommandInProgress set they run ~7x
     # faster in a SOLIDWORKS with a window (8.3 -> 1.2 ms a triangle, SOLIDWORKS 2026)
+    databases = MaterialDatabases.of(app)
     was = getattr(app, "CommandInProgress", False)
     app.CommandInProgress = True
     try:
-        for k, ((body, xform, owner, _), name) in enumerate(todo, 1):
+        for k, ((body, xform, owner, _, (mat, db)), name) in enumerate(todo, 1):
             if progress:
                 progress(k, len(todo), name)
             try:
-                work, placement, tris, props = _read_body(body, xform, name, tol_m)
+                work, placement, tris, faces, props = _read_body(body, xform, name, tol_m)
             except BadMesh as exc:  # e.g. an imported body whose faces overlap
                 exp.skipped.append(f"{name} ({str(exc).split(': ', 1)[-1]})")
                 continue
@@ -357,6 +505,9 @@ def _export(app, doc, out, only, tolerance_mm, configuration, progress):
                 "file": f"{name}.stl", "name": name, "body": body.Name, "occurrence": owner,
                 "triangles": len(tris), "volume_m3": float(vol), "bounds_m": [lo, hi],
                 "placement": placement,
+                "material": {"name": mat, "database": db, **databases.properties(mat, db)}
+                if mat else None,
+                "faces": faces,
             })  # fmt: skip
             exp.meshes.append((f"{name}.stl", name, tris))
     finally:

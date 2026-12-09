@@ -28,8 +28,13 @@ foamtools geometry solidworks C:\export --only 'lid*' --only 'tray*'   # globs; 
 #    (read-only; about 1 ms a triangle, so name the CFD bodies in a big assembly;
 #    --configuration 'Rev B' exports that configuration, then shows the active one again)
 #    ... or run tools/fusion/FoamtoolsExport in Fusion (one STL per body, metres)
-foamtools geometry import C:\export --out project\geometry --only lid_v3 --name lid_v3=lid
-# 2. Config: paste the printed regions, set materials and boundaries
+foamtools geometry import C:\export --out project\geometry --only lid_v3 --name lid_v3=lid `
+  --config project\case.yaml --gravity -y --ambient-degc 25
+# 2. Config: --config drafts it from the bodies: CAD materials and their properties
+#    (SOLIDWORKS), a mesh level per body from its thickness, a domain, the outside air,
+#    every space the bodies enclose as sealed air, flat contacts with their areas (for
+#    resistances), overlapping bodies. Fill in its TODOs (heat sources, missing
+#    properties) and check the guesses. Without --config: paste the printed regions.
 foamtools check project\case.yaml
 foamtools build project\case.yaml              # -> cases\<name>
 # 3. Run on the host (once: write ~/.foamtools.yaml, then foamtools setup)

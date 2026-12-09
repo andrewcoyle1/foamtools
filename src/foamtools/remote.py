@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,7 +45,7 @@ from typing import Any
 
 from foamtools.config.load import read_yaml
 from foamtools.provenance import _REPO_ROOT
-from foamtools.recipes.base import RecipeError
+from foamtools.recipes.base import RecipeError, remove_tree
 
 HELPER = _REPO_ROOT / "foam-remote.sh"
 REMOTE_HELPER = "~/foam-remote.sh"
@@ -398,12 +399,10 @@ def pull(host: Host, target: str | Path, dest: Path | None = None) -> Path:
     parent = Path(dest) if dest is not None else where.parent
     final = parent / name
     parent.mkdir(parents=True, exist_ok=True)
-    staging = parent / f".{name}.pulling"
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir()
+    staging = _staging(parent, name)
+    keep = False  # a whole download that couldn't be moved into place stays
     try:
-        with tempfile.TemporaryFile(dir=parent) as f:
+        with tempfile.TemporaryFile(dir=staging.parent) as f:
             code = call(host, ["pack", name, "-"], stdout=f)
             if code != 0:
                 raise RecipeError(f"pack on {host.name} failed (exit {code})")
@@ -422,18 +421,70 @@ def pull(host: Host, target: str | Path, dest: Path | None = None) -> Path:
                 ) from None
         if not (staging / name).is_dir():  # before the local folder is moved aside
             raise RecipeError(f"{name} on {host.name}: the archive held no {name}/ folder")
-        if final.exists():
-            previous = parent / f"{name}.previous"
-            if previous.exists():
-                shutil.rmtree(previous)
-            final.rename(previous)
-            print(f"kept the old {final} as {previous}", flush=True)
-        (staging / name).rename(final)
+        previous = parent / f"{name}.previous"
+        moved_aside = False
+        try:
+            if final.exists():
+                if previous.exists():
+                    remove_tree(previous)
+                _move(final, previous)
+                moved_aside = True
+                print(f"kept the old {final} as {previous}", flush=True)
+            _move(staging / name, final)
+        except OSError as exc:
+            if moved_aside:  # put the local case back as it was
+                try:
+                    _move(previous, final)
+                except OSError:
+                    pass
+            keep = True
+            raise RecipeError(
+                f"pulled {name} ({size / 1e6:.1f} MB) but could not move it into {final}: "
+                f"{exc}. The download is kept in {staging / name}: move it there by hand "
+                f"(nothing open in that folder, no sync client busy with it), or pull again"
+            ) from None
     finally:
-        if staging.exists():
-            shutil.rmtree(staging)
+        if staging.exists() and not keep:
+            shutil.rmtree(staging, ignore_errors=True)  # never hides the real error
     print(f"Pulled {name} from {host.name} ({size / 1e6:.1f} MB) into {final}", flush=True)
     return final
+
+
+# A rename Windows refuses while another program holds a file in the folder (an
+# antivirus scan, a sync client uploading it) is tried again for MOVE_TRIES x MOVE_WAIT s.
+MOVE_TRIES = 30
+MOVE_WAIT = 1.0
+
+
+def _move(src: Path, dst: Path) -> None:
+    for attempt in range(MOVE_TRIES):
+        try:
+            src.rename(dst)
+            return
+        except PermissionError:
+            if attempt == MOVE_TRIES - 1:
+                raise
+            time.sleep(MOVE_WAIT)
+
+
+def _staging(parent: Path, name: str) -> Path:
+    """Where a pull unpacks before the case is moved into place: the system's temp
+    folder when it is on the same volume as ``parent`` (the move is then a rename, no
+    copy), else ``parent/.<name>.pulling``. Unpacking inside a folder that OneDrive syncs
+    let OneDrive start uploading the new files, and Windows then refused to rename the
+    folder (WinError 5; 9 Dec 2026, a 5.9 GB pull of the enclosure case)."""
+    tmp = Path(tempfile.gettempdir())
+    try:
+        same_volume = os.stat(tmp).st_dev == os.stat(parent).st_dev
+    except OSError:
+        same_volume = False
+    if same_volume:
+        return Path(tempfile.mkdtemp(prefix=f"foamtools-pull-{name}-", dir=tmp))
+    staging = parent / f".{name}.pulling"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir()
+    return staging
 
 
 def study_cases(folder: Path) -> list[str] | None:

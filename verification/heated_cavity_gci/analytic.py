@@ -9,8 +9,9 @@ The reference is the fine-grid benchmark of Hortmann, Peric and Scheuerer (1990)
 solutions", Int. J. Numer. Meth. Fluids 11(2), 189-207, doi:10.1002/fld.1650110206:
 Nu = 2.2448 at Ra = 1e4. Checked 7 Dec 2026 against two independent secondary
 sources (arXiv:1510.08224, which tables it as ref. 43 to four decimals, and
-arXiv:physics/0305049, 2.245); the paper itself was not reachable. See README.md. de Vahl Davis's 2.243 is extrapolated from coarser
-meshes and is only good to about 0.1 %, too coarse for a GCI band of that order.
+arXiv:physics/0305049, 2.245); the paper itself was not reachable. See README.md.
+de Vahl Davis's 2.243 is extrapolated from coarser meshes and is only good to about
+0.1 %, too coarse for a GCI band of that order.
 
 Nu = Q / (k dT D) as the parent. The cavity's depth D is one cell of the *base* mesh
 (L / 40) on every mesh: refinement keeps the thin axis one cell and doesn't move it.

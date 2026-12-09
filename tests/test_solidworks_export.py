@@ -88,13 +88,28 @@ class Tess:
 class Face:
     facets: list = []
 
+    def __init__(self, body=None, tris=()):
+        self.body, self.tris = body, tris
+
+    def GetArea(self):  # noqa: N802 (m2, from the body's corners as they are now)
+        import math
+
+        total = 0.0
+        for a, b, c in self.tris:
+            p, q, r = (self.body.points[i] for i in (a, b, c))
+            u = [q[i] - p[i] for i in range(3)]
+            v = [r[i] - p[i] for i in range(3)]
+            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            total += 0.5 * math.sqrt(sum(x * x for x in n))
+        return total
+
 
 class Body:
     def __init__(self, name, lo, hi, visible=True, faces=CUBE_FACES):
         self.Name, self.Visible = name, visible
         self.points = corners(lo, hi)
         self.faces = faces
-        self.face_objs = [Face() for _ in faces]
+        self.face_objs = [Face(self, f) for f in faces]
         self.moved_mass_only = False
 
     def GetType(self):  # noqa: N802
@@ -453,3 +468,138 @@ def test_cli_configuration(tmp_path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
     assert "of Lid.SLDPRT (With SSD)" in result.output and "ssd_block.stl" in result.output
+
+
+SLDMAT = """<?xml version="1.0" encoding="utf-16"?>
+<mstns:materials xmlns:mstns="http://www.solidworks.com/sldmaterials" version="2008.03">
+  <classification name="Aluminium Alloys">
+    <material name="6063-T4" matid="1">
+      <physicalproperties>
+        <EX displayname="Elastic Modulus" value="69000000000" />
+        <KX displayname="Thermal Conductivity" value="200" />
+        <DENS displayname="Density" value="0.27E+04" />
+        <C displayname="Specific Heat" value="900" usepropertycurve="1" />
+      </physicalproperties>
+    </material>
+  </classification>
+  <classification name="Other">
+    <material name="Silicon Rubber" matid="2">
+      <physicalproperties><DENS displayname="Density" value="1246.5" /></physicalproperties>
+    </material>
+  </classification>
+</mstns:materials>
+"""
+
+
+class MaterialApp(App):
+    """App with the material database calls: the installed folder under ``install``,
+    and one more folder from the options."""
+
+    def __init__(self, doc, install, extra=""):
+        super().__init__(doc)
+        self.install, self.extra = install, extra
+
+    def GetExecutablePath(self):  # noqa: N802
+        return str(self.install)
+
+    def GetCurrentLanguage(self):  # noqa: N802
+        return "english"
+
+    def GetUserPreferenceStringValue(self, which):  # noqa: N802
+        assert which == solidworks.MATERIAL_FOLDERS
+        return self.extra
+
+
+class MaterialBody(Body):
+    def __init__(self, *args, material=("", ""), **kw):
+        super().__init__(*args, **kw)
+        self.material = material
+
+    def GetMaterialPropertyName(self, config):  # noqa: N802
+        assert config == "Default"
+        return self.material
+
+
+class MaterialPart(Part):
+    def __init__(self, bodies, material=("", "")):
+        super().__init__(bodies)
+        self.material = material
+
+    def GetMaterialPropertyName2(self, config):  # noqa: N802
+        return self.material
+
+
+def install(tmp_path):
+    folder = tmp_path / "SW" / "lang" / "english" / "sldmaterials"
+    folder.mkdir(parents=True)
+    (folder / "solidworks materials.sldmat").write_text(SLDMAT, encoding="utf-16")
+    return tmp_path / "SW"
+
+
+def test_materials_recorded_with_properties(tmp_path):
+    part = MaterialPart([
+        MaterialBody("lid", (0, 0, 0), (0.1, 0.1, 0.01),
+                     material=("6063-T4", "SOLIDWORKS Materials")),
+        MaterialBody("gasket", (0, 0, 0.01), (0.1, 0.1, 0.012),
+                     material=("Silicon Rubber", "SOLIDWORKS Materials")),
+        MaterialBody("pcb", (0, 0, 0.02), (0.05, 0.05, 0.021)),  # the part's material
+        MaterialBody("odd", (0, 0, 0.03), (0.01, 0.01, 0.031), material=("Foam", "Mine")),
+    ], material=("Unobtainium", "SOLIDWORKS Materials"))  # fmt: skip
+    exp = solidworks.export(tmp_path / "out", app=MaterialApp(part, install(tmp_path)))
+    got = {b["name"]: b["material"] for b in exp.bodies}
+    assert got["lid"] == {
+        "name": "6063-T4", "database": "SOLIDWORKS Materials", "k_W_per_mK": 200.0,
+        "rho_kg_per_m3": 2700.0, "cp_J_per_kgK": 900.0,
+        "temperature_dependent": ["cp_J_per_kgK"],
+    }  # fmt: skip
+    assert got["gasket"]["rho_kg_per_m3"] == 1246.5
+    assert got["gasket"]["note"] == "SOLIDWORKS has no k_W_per_mK, cp_J_per_kgK"
+    assert got["pcb"]["name"] == "Unobtainium"
+    assert got["pcb"]["note"] == "'Unobtainium' not in database 'SOLIDWORKS Materials'"
+    assert got["odd"]["note"] == "database 'Mine' not found"
+    manifest = json.loads((tmp_path / "out" / "cad_export.json").read_text())
+    assert manifest["bodies"][0]["material"]["k_W_per_mK"] == 200.0
+
+
+def test_no_material_and_custom_folder(tmp_path):
+    custom = tmp_path / "custom"
+    custom.mkdir()
+    (custom / "Mine.sldmat").write_text(SLDMAT.replace("Silicon Rubber", "Foam"), encoding="utf-16")
+    part = MaterialPart([
+        MaterialBody("bare", (0, 0, 0), (0.1, 0.1, 0.01)),
+        MaterialBody("foam", (0, 0, 0.01), (0.1, 0.1, 0.012), material=("Foam", "Mine")),
+    ])  # fmt: skip
+    app_ = MaterialApp(part, tmp_path / "nowhere", extra=f" {custom} ;")
+    exp = solidworks.export(tmp_path / "out", app=app_)
+    got = {b["name"]: b["material"] for b in exp.bodies}
+    assert got["bare"] is None
+    assert got["foam"]["rho_kg_per_m3"] == 1246.5
+
+
+def test_manifest_records_each_face_as_a_run_of_triangles(tmp_path):
+    """faces: [{area_m2, triangles}] in GetFaces order; the runs tile the STL's triangles
+    in order (orient turns triangles but keeps them in place), each run's area the face's."""
+    from foamtools.geometry.draft import area
+
+    solidworks.export(tmp_path / "x", app=App(enclosure()))
+    manifest = json.loads((tmp_path / "x" / "cad_export.json").read_text(encoding="utf-8"))
+    for b in manifest["bodies"]:
+        tris = read_stl(tmp_path / "x" / b["file"])
+        assert sum(f["triangles"] for f in b["faces"]) == len(tris) == b["triangles"]
+        start = 0
+        for f in b["faces"]:
+            run = tris[start : start + f["triangles"]]
+            start += f["triangles"]
+            assert area(run) == pytest.approx(f["area_m2"], rel=1e-6)
+            # one face: its triangles share a plane (a cube's face)
+            normals = {tuple(round(c, 6) for c in _unit(t)) for t in run}
+            assert len(normals) == 1
+
+
+def _unit(t):
+    p, q, r = t
+    u = [q[i] - p[i] for i in range(3)]
+    v = [r[i] - p[i] for i in range(3)]
+    n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    ln = sum(x * x for x in n) ** 0.5
+    return tuple(x / ln for x in n)

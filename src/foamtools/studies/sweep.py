@@ -25,6 +25,11 @@ foamtools.json. A dotted key's parent must exist in the base config (so a misspe
 region name is an error, not a new region); list items are numbered from 0
 (``interfaces.0.contact.R_m2K_per_W``). STL paths in a change are relative to the base
 config's folder, as in the base config itself.
+
+A variant may start from a config of its own (``base: other.yaml`` among its changes,
+relative to the sweep file, same recipe): another geometry, say, rendered from the same
+choices (the SOLIDWORKS add-in's What If dimension parameters). Its changes then apply to
+that config, and its STL paths are relative to that config's folder.
 """
 
 from __future__ import annotations
@@ -58,6 +63,7 @@ class SweepCase:
     name: str
     variant: str | None
     settings: dict[str, Any]  # dotted key -> value, variant's then the grid point's
+    base: Path | None = None  # the variant's own base config (None: the sweep's)
 
 
 @dataclass(frozen=True)
@@ -107,6 +113,7 @@ def read_sweep(path: Path) -> Sweep:
         variants = {}
     if not isinstance(variants, dict):
         raise RecipeError("variants: a mapping of variant name -> {dotted.key: value}")
+    bases: dict[str, Path] = {}
     for v, changes in variants.items():
         if not isinstance(v, str) or not _VARIANT.match(v):
             raise RecipeError(f"variants.{v}: lower-case letters, digits and _ only (a, b)")
@@ -114,6 +121,17 @@ def read_sweep(path: Path) -> Sweep:
             variants[v] = changes = {}
         if not isinstance(changes, dict):
             raise RecipeError(f"variants.{v}: a mapping of dotted.key -> value ({{}} for none)")
+        if "base" in changes:
+            own = changes["base"]
+            if not isinstance(own, str) or not own:
+                raise RecipeError(
+                    f"variants.{v}.base: the config this variant starts from, relative to the sweep"
+                )
+            own_path = path.resolve().parent / own
+            if not own_path.is_file():
+                raise RecipeError(f"variants.{v}.base: {own_path} not found")
+            bases[v] = own_path
+            variants[v] = changes = {k: x for k, x in changes.items() if k != "base"}
         for key in changes:
             _check_key(f"variants.{v}", key)
 
@@ -143,7 +161,7 @@ def read_sweep(path: Path) -> Sweep:
         for i, point in enumerate(points):
             parts = [name] + ([v] if v is not None else []) + ([f"{i:0{width}d}"] if keys else [])
             settings = {**changes, **dict(zip(keys, point, strict=True))}
-            cases.append(SweepCase("_".join(parts), v, settings))
+            cases.append(SweepCase("_".join(parts), v, settings, bases.get(v or "")))
     return Sweep(name, base_path, tuple(keys), tuple(cases))
 
 
@@ -214,28 +232,41 @@ def build_sweep(
     from foamtools.recipes import get_recipe
 
     sweep = read_sweep(sweep_path)
-    base_raw = read_yaml(sweep.base)
-    if not isinstance(base_raw, dict):
-        raise RecipeError(f"{sweep.base}: the top level must be a mapping")
-    base_dir = sweep.base.resolve().parent
+    bases: dict[Path, tuple[dict[str, Any], Path]] = {}
+
+    def base_of(path: Path) -> tuple[dict[str, Any], Path]:
+        """A base config as read, and its folder (once per file)."""
+        if path not in bases:
+            raw = read_yaml(path)
+            if not isinstance(raw, dict):
+                raise RecipeError(f"{path}: the top level must be a mapping")
+            bases[path] = (raw, path.resolve().parent)
+        return bases[path]
+
+    base_raw, base_dir = base_of(sweep.base)
     recipe = get_recipe(str(base_raw.get("recipe")))
     folder = Path(out) / sweep.name
     if folder.exists() and not overwrite:
         raise RecipeError(f"{folder} already exists; pass --overwrite to rebuild the sweep")
     raws = {}
     for case in sweep.cases:
-        raw = resolve_config(case_config(base_raw, case), base_dir)
+        own_raw, own_dir = base_of(case.base or sweep.base)
+        if own_raw.get("recipe") != base_raw.get("recipe"):
+            raise RecipeError(
+                f"case {case.name}: its base {case.base} is a {own_raw.get('recipe')} config, "
+                f"the sweep's base a {base_raw.get('recipe')} one"
+            )
+        raw = resolve_config(case_config(own_raw, case), own_dir)
         try:
             recipe.validate(raw)
         except RecipeError as exc:
             raise RecipeError(f"case {case.name} ({_describe(case)}):\n{exc}") from None
-        raws[case.name] = raw
+        raws[case.name] = (raw, own_dir)
     base_cfg = recipe.validate(resolve_config(base_raw, base_dir))
     prepare_folder(folder, [c.name for c in sweep.cases], overwrite, "sweep")
     for case in sweep.cases:
-        recipe.generate(
-            raws[case.name], folder / case.name, overwrite=overwrite, git=git, base_dir=base_dir
-        )
+        raw, own_dir = raws[case.name]
+        recipe.generate(raw, folder / case.name, overwrite=overwrite, git=git, base_dir=own_dir)
     record = {
         "kind": "sweep",
         "sweep": sweep.name,
@@ -246,7 +277,9 @@ def build_sweep(
         "parameters": list(sweep.parameters),
         "keys": sweep.keys,
         "cases": [
-            {"name": c.name, "variant": c.variant, "settings": c.settings} for c in sweep.cases
+            {"name": c.name, "variant": c.variant, "settings": c.settings}
+            | ({"base": c.base.as_posix()} if c.base is not None else {})
+            for c in sweep.cases
         ],
         "foamtools_version": __version__,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -257,9 +290,11 @@ def build_sweep(
 
 
 def _describe(case: SweepCase) -> str:
-    bits = ([f"variant {case.variant}"] if case.variant else []) + [
-        f"{k} = {_fmt(v)}" for k, v in case.settings.items()
-    ]
+    bits = (
+        ([f"variant {case.variant}"] if case.variant else [])
+        + ([f"from {case.base.name}"] if case.base is not None else [])
+        + [f"{k} = {_fmt(v)}" for k, v in case.settings.items()]
+    )
     return ", ".join(bits) or "the base config"
 
 

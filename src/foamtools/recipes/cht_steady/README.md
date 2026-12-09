@@ -20,7 +20,7 @@ surfaces, open faces black; 0.12.0, verified on radiating_gap). In stl mode, flu
 enclosed by STL bodies (`sealed: true`) are solved beside the outside air (0.14.0,
 verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 
-## Scope of version 0.14
+## Scope of version 0.20
 
 | Supported | Not yet (rejected at build time with a message) |
 |---|---|
@@ -28,11 +28,12 @@ verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 | `geometry.mode: stl`: one fluid region, STL solid regions (closed STLs), `geometry.surfaces` as boundaries, 2D slabs; domain-face conditions apply to every region touching the face | Surfaces touching a solid (they bound the fluid only) |
 | stl mode: solids without an STL (`point_inside_m`: the space the other STLs and the domain enclose; 0.10.0); `mesh.max_cells` sets snappyHexMesh's cell limit (0.10.0) | Refinement levels on a solid without an STL (it takes its neighbours' surface levels) |
 | stl mode: sealed fluid regions (`sealed: true`, enclosed by STL bodies; 0.14.0) beside one outside fluid | Surfaces (`geometry.surfaces`) inside a sealed fluid (they bound the outside fluid only) |
+| stl mode: face groups (`regions.<solid>.faces.<group>`, a named solid in the body's ASCII STL; 0.16.0): their own emissivity, on patches of their own; a surface heat source (`power_W`, 0.17.0); a surface goal (`goal`, 0.18.0) | Face groups in blocks mode, on a solid without an STL, or from a binary STL (no names); settings other than `emissivity`, `power_W` and `goal`; a goal's faces on a domain face (only faces between regions are reported) or on two solids |
 | | Surface refinement other than per-surface/per-region `level`; any `level` in 2D (0.8.1); feature-edge files; layers |
-| Solid regions, isotropic constant properties | Turbulent flow (`k_omega_sst`) |
+| Solid regions, constant properties; orthotropic conductivity along x, y, z (`k_W_per_mK: [kx, ky, kz]`; 0.15.0) | Turbulent flow (`k_omega_sst`) |
 | Laminar fluid regions: ideal gas, constant mu and cp, gravity | Radiation by `viewFactor`; a radiation environment other than ambient |
 | Radiation in fluid cases (`physics.radiation.model: fvDOM`; 0.12.0): transparent air, grey diffuse surfaces (`regions.<solid>.emissivity`, `wall` `emissivity`), open faces black | Participating media (absorbing air), spectral or specular surfaces |
-| Volumetric heat sources (total power) | Orthotropic conductivity |
+| Volumetric heat sources (total power) | Orthotropic solids with a heat-carrying boundary of their own, or two that may touch (their heat flows couldn't be reported); axes other than x, y, z |
 | Contact resistance between solids | Parallel meshing (snappyHexMesh runs serial) |
 | Parallel solving (`run.parallel`: decomposePar -allRegions, scotch; reconstructed by Allrun) | |
 | Transient runs of solid-only cases (`run.transient`; 0.11.0), warm start from a finished case (`start_from`) | Transient runs with a fluid region |
@@ -117,7 +118,56 @@ The dictionaries copied from these are in `template.py`.
 8. A domain face that lies entirely outside the fluid ends with no faces, and
    snappyHexMesh removes the patch (createPatch can't restore an empty one). Its
    outputs are optional: `Q` = 0, no `T`; the `T_` function object has `errors warn`.
-9. Sealed fluids (0.14.0): `open` domain faces and surfaces belong to the outside
+9. Face groups (0.16.0): a solid's STL may hold several named solids (`solid <name>`
+   ... `endsolid`), and `regions.<solid>.faces.<name>` gives that group of faces
+   settings of its own: `emissivity`, which fvDOM takes per patch (`lookup`), so the
+   faces need patches of their own. snappyHexMesh still sees the body whole (one
+   `constant/triSurface/<solid>.stl`); each group is written as
+   `constant/triSurface/<solid>_<group>.stl`. After the unsplit checkMesh, Allrun
+   removes snappyHexMesh's faceZones (one per region pair from `locationsInMesh`:
+   with `-useFaceZones` they would rename every interface `<a>_to_<b>_<a>_to_<b>`;
+   tried in v2412), runs `topoSet -dict system/topoSetDict.faceGroups` (a faceZone
+   `<solid>_<group>` per group: `searchableSurfaceToFaceZone`, the faces whose
+   cell-to-cell line crosses the group's triangles; entries as v2412's
+   searchableSurfaceToFaceZone.H and tutorial pisoFoam/RAS/cavity's topoSetDict), and
+   `splitMeshRegions -cellZones -useFaceZones -overwrite`, which names a zone's faces
+   between regions a and b `<zone>_<a>_to_<b>` (both sides) and leaves the rest
+   `<a>_to_<b>` (checked in WSL on heated_cube with its top face as a group: 400 faces
+   on the group's patches, the other 2000 on `cube_to_air`). Every region gets an
+   entry for `<zone>_<region>_to_<nbr>` for every zone and neighbour, a copy of its
+   `<region>_to_<nbr>` condition (contact resistance included): a group's faces lie on
+   its solid, but a patch the mesh has and the fields lack stops the solver. A
+   fluid's patch takes the group's emissivity where the group belongs to that
+   neighbour, else the neighbour's own. Outputs keep their names: `T_<a>_to_<b>` is the
+   area average over `<a>_to_<b>` and its groups' patches (surfaceFieldValue `names`,
+   as tutorial reactingParcelFoam/verticalChannel), `Q_<a>_to_<b>` the sum of their
+   wallHeatFlux rows. Cases without face groups are unchanged.
+   A group's `goal` (0.18.0) makes it part of a surface goal (Flow Simulation's goal
+   on faces): `T_mean_<goal>` and `T_max_<goal>` (surfaceFieldValue `areaAverage` and
+   `max`, operations as v2412's surfaceFieldValue.H) over the patches of the solid's
+   groups with that goal, on the solid's side, and `Q_<goal>`, their wallHeatFlux rows
+   summed (into the solid). An orthotropic solid's `Q_<goal>` is read from each
+   neighbour's side and summed (`Q_<goal>_from_<nbr>`, sign turned), as its interface Q
+   (0.15.0); on face_emissivity_gap's isotropic run that sum equals the solid's own
+   reading (tests). All optional (a group may have no mesh faces) and not watched by
+   the settle watcher. A goal is on one solid; its name can't be a region's, a
+   boundary's or hold `_to_`.
+   A group's `power_W` (0.17.0) is a surface heat source (a heater film, a lumped
+   part's footprint). OpenFOAM has no source on a coupled face, so the power goes into
+   the solid's cells beside the group's faces: after the split, Allrun runs `topoSet
+   -region <solid>` (`system/<solid>/topoSetDict`: patchToFace `patches` on the group's
+   `<zone>_<solid>_to_<nbr>` patches, faceToCell `option owner`, setToCellZone; entries
+   as v2412's patchToFace.H and faceToCell.H and tutorial simpleCar's topoSetDict), and
+   `system/<solid>/fvOptions` gets a `scalarSemiImplicitSource` on that cellZone,
+   `volumeMode absolute` (as tutorial cpuCabinet's `system/v_CPU/fvOptions`). A patch
+   name the region lacks (a neighbour the group doesn't touch) is only a topoSet
+   warning; a zone with no cells at all would drop the power silently, so Allrun stops
+   ("found no cells beside its faces"). The power then sits half a cell inside the
+   solid: the face runs about q dx / 2k cooler than the exact surface source and that
+   much of the heat goes the other way (`face_source_wall`: predicted and measured
+   alike, 0.0098 K and 2.04e-8 W of 7.5e-6 W at k 1 and 0.05 mm cells). Small for
+   metals at usual cell sizes; refine the solid near the face where its k is low.
+10. Sealed fluids (0.14.0): `open` domain faces and surfaces belong to the outside
    fluid only; in a sealed fluid's fields an open face is written as an adiabatic
    no-slip wall (if snappy leaves it any faces, the check below fails first), and it
    gets no open-face set-up (hydrostatic p, setExprBoundaryFields). Other domain-face
@@ -235,6 +285,22 @@ Every case reports, through function objects in `system/controlDict`:
 | `m_<b>`, `H_<b>`, `Q_cond_<b>` for each open boundary (see Open boundaries) | `surfaceFieldValue` sum / weightedSum; `wallHeatFlux` | `sum(phi)`, `weightedSum(h)` (× −1), `integral` |
 | `Q_rad_<b>` for each open boundary, with radiation (0.12.0): the radiative part of `Q_cond_<b>`, not added again | `surfaceFieldValue` areaIntegrate of `qr` | `areaIntegrate(qr)` (× −1) |
 | `H_amb_<b>` (0.13.0): h_a Σ φ, the ambient air's enthalpy flux out; `Q_rad_last_<b>`, with radiation: `Q_rad_<b>`'s last value with the sign undone (parts of `Q_<b>`, see Open boundaries) | the `m_<b>`, `Q_rad_<b>` files | `sum(phi)` (× h_a), `areaIntegrate(qr)` |
+
+Cut plots (0.19.0): `plots.planes` (name, `normal` x/y/z, `at_m`) adds one `surfaces`
+function object per region, `plots_<region>` (`libs (sampling)`, `writeControl onEnd`,
+`sampleScheme cell`, a `cuttingPlane` per plane with `interpolate false`, legacy ASCII
+`vtk`, field T), copied from the v2412 headers and tutorials' `surfaces` entries (not
+yet checked against a v2512 tutorial). They write
+`postProcessing/plots_<region>/<time>/<plane>.vtk` once, at the end of the run (also
+when the settle watcher stops it: `stopAt writeNow`, tried in WSL); a region the plane
+misses writes no file. Each cut face holds its cell's own T (no interpolation), so a
+value is the cell centre's, up to half a cell's gradient from the T on the plane
+itself. `foamtools plot <case>` draws them as PNGs (one colour scale for all planes);
+`results --json` draws them into `<case>/plots` and lists them for the SOLIDWORKS
+add-in. Checked in WSL (v2412): composite_wall_stl's two planes against the exact
+profile (in-plane 1.4e-3 K, the cell across at its centre to 1e-4 K; the test pins
+both), and heated_cube on 4 processes: each plane's faces from both regions cover the
+domain's 3600 mm2 cross-section to 0.007 %, so the processors' pieces are merged.
 
 Confirmed on the Mac (composite_wall): files land in
 `postProcessing/<region>/<function object>/0/`; `wallHeatFlux` works on solid
@@ -376,6 +442,15 @@ with a cell field, every `solverFreq` iterations.
 
 ## Known issues
 
+- **An STL face lying on a domain face takes it from the boundary.** snappyHexMesh
+  gave the domain face the STL's own patch (named after the solid, adiabatic: see
+  0.10.1), so a fixed-temperature boundary there vanished without a message (found
+  building `face_emissivity_gap`, whose wall B first ended exactly at the domain's
+  x+ face: every temperature 400 K). Let bodies run past the domain where they meet
+  it, as composite_wall_stl's do; `geometry import`'s mounting face does not yet
+  (it puts the domain at the bodies). To do: a check after meshing that each
+  heat-carrying domain boundary kept its faces.
+
 - **Air that only conducts converges slowly.** The fluid `h` equation is
   under-relaxed (0.7, from the tutorial); without flow that behaves like a small
   pseudo-time-step. `air_gap` needed about 9000 iterations, and at 3000 it was 0.6 %
@@ -412,7 +487,12 @@ with a cell field, every `solverFreq` iterations.
 | `radiating_channel` | radiation through `open` faces: black at their face temperature, `Q_rad_<b>` sign and size (buoyant_channel with black walls; exact net radiation out of the inlet) | **verified** 7 Dec 2026 (0.12.0, Mac v2512): m and Q_carried +0.29 % (1 %), radiation ratio 1.000006 (0.01), balance 3.8e-3 after the Q_rad double count was fixed; 0.12.1 (local v2412): same to 4 digits, balance 3.8e-3, settled at 2359 iterations; 0.13.0 (local v2412, means, converged rays): same to 6 digits, balance 3.8e-3. **Mac (v2512) 7 Dec 2026, 0.13.3: VERIFIED, ratio 1.00000602, m and Q_carried +0.29 %, balance 3.81e-3, settled at 2757 iterations.** |
 | `reradiating_walls` | adiabatic walls of a radiating fluid give back what they absorb (net heat zero); fixed-T fluid walls exchanging radiation in 2D; ray convergence (balance) | **verified** 7 Dec 2026 (0.13.0, local v2412): Q_top, Q_bottom ~1e-20 W (tolerance 1e-5 W), T_top − T_bottom 0 (0.01 K), balance 9.8e-7 (1e-3). With 0.12.2's walls: −4.7e-4 W each, FAIL. 0.13.2 (qrRelaxation): Q ~2e-12 W, balance 3e-8, settled at 7736 iterations. **Mac (v2512) 7 Dec 2026, 0.13.3: VERIFIED, Q_top, Q_bottom 1.7e-11 W, balance 4.2e-8.** |
 | `reradiating_walls_coarse` | the same 10x larger in 10 x 10 cells: adiabatic radiating walls beside coarse cells stay stable (damped qr) | **verified** 7 Dec 2026 (0.13.2, local v2412): Q_top, Q_bottom ~1e-16 W (tolerance 1e-4 W), T_top − T_bottom 0 (0.01 K), balance 1.2e-15 (1e-3). 0.13.1 (undamped): negative T at iteration 11. **Mac (v2512) 7 Dec 2026, 0.13.3: VERIFIED, Q ~1e-16 W, balance 9.3e-16.** |
-| `sealed_cavity` | two fluid regions in stl mode: a sealed cavity (conjugate_cavity_stl) beside open air behind an insulating cap; an open face skipped by the sealed air, its own pressure reference, domain faces still applying to it; the Allrun's sealed check | **verified** 8 Dec 2026 (0.14.0, local v2412): Nu_hot 2.08750, Nu_cold 2.08723 (2.08 ± 0.062; conjugate_cavity_stl 2.08735 / 2.08767), balance 6.2e-5. Mac (v2512) not yet |
+| `sealed_cavity` | two fluid regions in stl mode: a sealed cavity (conjugate_cavity_stl) beside open air behind an insulating cap; an open face skipped by the sealed air, its own pressure reference, domain faces still applying to it; the Allrun's sealed check | **verified** 8 Dec 2026 (0.14.0, local v2412): Nu_hot 2.08750, Nu_cold 2.08723 (2.08 ± 0.062; conjugate_cavity_stl 2.08735 / 2.08767), balance 6.2e-5. **Mac (v2512) 9 Dec 2026, 0.15.0: VERIFIED, the same digits.** |
+| `orthotropic_wall_stl` | an orthotropic STL solid (k 150/100/15, heat along z): `constAnIso` transport, the coupled wall's `directionalSolidThermo`, its heat flows read from the neighbour (exact 1D, composite_wall's solution with k_z) | **verified** 8 Dec 2026 (0.15.0, local v2412): faces within 6e-7 K, heater mean +3.5e-3 K (tolerance 0.01 K), heat −4e-11 W (3.1e-5 W), balance 1.3e-8. With `solidThermo` at the contact: 121 K off. **Mac (v2512) 9 Dec 2026, 0.15.0: VERIFIED, the same digits.** |
+| `orthotropic_radiating_gap` | orthotropic solids beside a radiating fluid: `directionalSolidThermo` on `turbulentTemperatureRadCoupledMixed` walls with the air's `qr`, their heat read from the air's side (radiating_gap with each wall's gap-side half orthotropic, k_x unchanged: radiating_gap's exact solution) | **verified** 8 Dec 2026 (0.15.0, local v2412): faces within 1.4e-5 K (tolerance 0.05 K), heat within 2.8e-7 W (1e-4 W), balance 3.4e-8: radiating_gap's digits. With \|k\| in the orthotropic halves: 1.7 K off. **Mac (v2512) 9 Dec 2026, 0.15.0: VERIFIED, the same digits.** |
+| `whitebody_gap` | a solid face at emissivity 0 (a white body, Flow Simulation's Whitebody wall) beside a radiating fluid: written as 0, reflects all it receives, no net radiation (radiating_gap with B's face at 0: exact, conduction alone) | **verified** 8 Dec 2026 (0.15.0, local v2412): faces within 6e-7 K (tolerance 0.05 K), heat within 1.2e-9 W (1e-4 W), radiation 1.1e-9 W, balance 8.7e-8. B black or at 0.6: 3.5 / 2.3 K off. **Mac (v2512) 9 Dec 2026, 0.15.0: VERIFIED, the same digits.** |
+| `face_emissivity_gap` | face groups (0.16.0): radiating_gap from STL bodies in stl mode (1D), A's gap face a group at 0.8 against A's own 0.3, A's back face a group carrying a contact resistance to A's other half (every face of A's interfaces on group patches), B's gap face at B's own 0.6 beside a group (beyond the domain, no faces) at 0.05; topoSet, `-useFaceZones`, outputs over the pieces (exact: radiating_gap with the resistance in series) | **verified** 9 Dec 2026 (0.16.0, local v2412): faces within 1.6e-5 K (tolerance 0.05 K), heat within 1.7e-10 W (6.25e-8 W), balance 3.7e-8. Without the face groups (run): A's gap face 1.39 K off, heat 232 x the tolerance. Mac (v2512) not yet. 0.18.0 (WSL, 9 Dec 2026): VERIFIED, the same digits; goals on the gap face (T 1.6e-5 K, Q 1.6e-10 W) and the back face (8.9e-6 K, 1.6e-10 W). |
+| `face_source_wall` | a surface heat source on a face group (0.17.0): two STL walls (k 1 and 10) between fixed temperatures, 3000 W/m2 on A's face against B; topoSet's zone beside the group's patch, the cellZone fvOptions entry, heat in counted in the balance (exact 1D; controls: no source, the power spread through A: 31-63 x the K tolerance) | **verified** 9 Dec 2026 (0.17.0, local v2412; 0.18.0 the same digits, with the heater's goal: T mean and max 9.8e-3 K low, Q 2.04e-8 W, the same shift): interface 9.8e-3 K low (tolerance 0.05 K), heat split 2.04e-8 W (1e-7 W), heat generated 5e-14 W (7.5e-9 W), balance 5.4e-9: each the half-cell shift predicted (`analytic.py --layer`). The split's first tolerance, 7.5e-9 W, left that shift out and failed by it; widened after the run (its README). **Mac (v2512) 9 Dec 2026, 0.17.0: VERIFIED, the same digits.** |
 | `heated_cavity_gci` | mesh study, blocks mode: `heated_cavity` at 40², 60², 90²; GCI against Hortmann et al. 1990 (Nu 2.2448) | **accepted** (0.8.0, local v2412 and Mac v2512): p = 1.98, Nu_ext 2.24517 (+0.016 %), GCI 0.136 % |
 
 **0.8.0 rerun** (7 Dec 2026, local v2412; fluid solver tolerances changed, solid-only
@@ -427,6 +507,48 @@ both studies identical to local in every printed digit; heated_cavity differs in
 4 MPI processes, Open MPI on the Mac and MPICH locally).
 ## Changelog
 
+- 0.20.0 (9 Dec 2026): every case gets an empty `<case>.foam`, by which ParaView's
+  OpenFOAM reader opens it (`foamtools paraview <case>`). Nothing else changes.
+- 0.19.0 (9 Dec 2026): cut plots: `plots.planes`, one `surfaces` function object per
+  region writing each plane's T as VTK at the end of the run (Outputs). composite_wall_stl
+  carries two planes; rerun in WSL: VERIFIED, the same digits, fixture re-recorded with
+  the planes. Cases without `plots` identical to 0.18.0 apart from the version.
+- 0.18.0 (9 Dec 2026): surface goals: a face group's `goal`, reported as `T_mean_`,
+  `T_max_` and `Q_<goal>` over its groups' patches. face_source_wall and
+  face_emissivity_gap carry goals now (the heater; the gap and back faces), VERIFIED
+  in WSL with the same digits as before for every other quantity. Cases without a
+  `goal` identical to 0.17.0 apart from the version.
+- 0.17.0 (9 Dec 2026): surface heat sources: a face group's `power_W`, generated in
+  the solid's cells beside the group's faces (a cellZone by `topoSet -region` after
+  the split, a `scalarSemiImplicitSource` on it); counted in the energy balance's heat
+  in. New problem `face_source_wall` VERIFIED in WSL. Cases without a face group's
+  `power_W` identical to 0.16.0 apart from the version.
+- 0.16.0 (9 Dec 2026): face groups in stl mode (`regions.<solid>.faces.<group>`, a
+  named solid in the body's ASCII STL) with their own `emissivity`: a faceZone per
+  group by topoSet after snappyHexMesh, split with `-useFaceZones` into
+  `<solid>_<group>_<a>_to_<b>` patches beside `<a>_to_<b>`; interface outputs average
+  (T) or add (Q) over them under their usual names. New problem `face_emissivity_gap`
+  VERIFIED in WSL. Cases without face groups identical to 0.15.0 apart from the
+  version (all 25 verification cases checked).
+- 0.15.0 (8 Dec 2026): orthotropic solids (`k_W_per_mK: [kx, ky, kz]`, axes x, y, z):
+  `transport constAnIso` with a global cartesian `coordinateSystem` (the solver builds
+  `Anialpha` from it), and `kappaMethod directionalSolidThermo` (`alphaAni Anialpha`)
+  on the orthotropic side of each coupled wall, so the contact uses n.K.n. No v2412
+  tutorial has an anisotropic solid: the entries are from the v2412 sources
+  (constAnIsoSolidTransport, temperatureCoupledBase) and checked by running
+  orthotropic_wall_stl. `wallHeatFlux` rates a solid's walls with |k| (thermo.alpha()),
+  so an orthotropic solid's `Q_` outputs on coupled walls are read from the neighbour's
+  side (sign flipped), and it may not own a heat-carrying boundary (build-time check;
+  for stl domain faces, which solid touches one is known after meshing, so the Allrun
+  stops if it does) nor touch another orthotropic solid. Other cases change only in
+  the version.
+- 0.14.1 (8 Dec 2026): stopping once settled: the heat conducted through an open
+  face (wallHeatFlux) settles on its half-window means, as `H_` and `Q_rad_` do. An
+  enclosure run (0.13.3) went on to endTime with every temperature held to 0.002 K
+  per window: under the plume that heat swung 0.07 W (limit 0.02 W) around a steady
+  mean. Only `system/settle` of cases with open faces and `stop_when_settled` changes;
+  results and verify read it as before. (foam-remote.sh `watch` now lists moving
+  series first, so a short window can't hide them.)
 - 0.14.0 (8 Dec 2026): sealed fluids in stl mode (`regions.<fluid>.sealed: true`):
   air enclosed by STL bodies, solved as a fluid beside the one outside fluid. Open
   domain faces skip sealed fluids (an adiabatic wall in their fields); snappyHexMesh

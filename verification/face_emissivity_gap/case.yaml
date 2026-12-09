@@ -1,0 +1,73 @@
+foamtools: 1
+recipe: cht-steady
+name: face_emissivity_gap
+description: >
+  radiating_gap from STL bodies in stl mode (1D, 0.25 mm square): wall A (outer face
+  400 K, cut in two with a contact resistance), a 10 mm still air gap, wall B (outer
+  face 300 K). Each emissivity that matters comes from a face group (a named solid in
+  the STL): A's gap face at 0.8 against A's own 0.3; B's gap face at B's own 0.6, its
+  outer face (a group on the domain face) at 0.05. Exact solution in analytic.py.
+
+materials:
+  wall_mat: { phase: solid, k_W_per_mK: 1.0, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [0.0, 0.0, 0.0]
+    max_m: [0.02, 0.00025, 0.00025]
+
+regions:
+  wall_a_out:
+    type: solid
+    material: wall_mat
+    stl: geometry/wall_a_out.stl
+    emissivity: 0.9               # touches no air
+  wall_a:
+    type: solid
+    material: wall_mat
+    stl: geometry/wall_a.stl      # named solids: gap_face, back, sides
+    emissivity: 0.3               # its other faces (the sides, outside the domain)
+    faces:
+      gap_face: { emissivity: 0.8, goal: gap_face }   # goals: their T and Q (0.18.0)
+      back: { emissivity: 0.05, goal: back }  # on wall_a_out: solid to solid, no radiation
+  gap:
+    type: fluid
+    material: air
+    point_inside_m: [0.0101, 0.00012, 0.00013]
+  wall_b:
+    type: solid
+    material: wall_mat
+    stl: geometry/wall_b.stl      # named solids: outer, rest
+    emissivity: 0.6               # its gap face is in `rest`
+    faces:
+      outer: { emissivity: 0.05 } # beyond the domain: a group with no mesh faces
+
+interfaces:
+  - between: [wall_a_out, wall_a]
+    contact: { R_m2K_per_W: 1.0e-3 }
+
+boundaries:
+  hot:
+    where: { domain: x- }
+    condition: { type: fixed_temperature, T_K: 400.0 }
+  cold:
+    where: { domain: x+ }
+    condition: { type: fixed_temperature, T_K: 300.0 }
+  sides:
+    where: { domain: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: fvDOM }
+
+mesh:
+  background_cell_size_m: 0.00025
+
+run:
+  iterations: 4000
+  write_interval: 500
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }

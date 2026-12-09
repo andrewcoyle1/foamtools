@@ -25,7 +25,7 @@ from foamtools.results.compare import (
     format_checks,
 )
 from foamtools.results.fixture import trim_case
-from foamtools.results.read import read_earlier, read_outputs, run_state
+from foamtools.results.read import absent_outputs, read_earlier, read_outputs, run_state
 
 app = typer.Typer(
     help="Generate, run and verify OpenFOAM cases. Without a command, in a terminal: an "
@@ -162,7 +162,13 @@ def _drift_span(cfg) -> str:
 
 
 @app.command()
-def results(case: Annotated[Path, typer.Argument(exists=True, file_okay=False)]) -> None:
+def results(
+    case: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    json_out: Annotated[
+        Path | None,
+        typer.Option("--json", help="also write the outputs and balance to this JSON file"),
+    ] = None,
+) -> None:
     """Print a finished case's outputs, how much each changed over the last write
     interval, and the energy balance."""
     try:
@@ -170,6 +176,9 @@ def results(case: Annotated[Path, typer.Argument(exists=True, file_okay=False)])
         balance = energy_balance(cfg, values)
         every = cfg.run.write_every
         earlier = _earlier(case, recipe, cfg)
+        absent = absent_outputs(case, recipe.outputs(cfg), cfg.run.window, cfg.run.write_every)
+        if json_out is not None:
+            _results_json(json_out, case, recipe, cfg, values, earlier, balance, absent)
     except RecipeError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
@@ -182,8 +191,16 @@ def results(case: Annotated[Path, typer.Argument(exists=True, file_okay=False)])
         heads, before_text = ("mean", "change"), "over the window's first half"
     typer.echo(f"{'output':32s} {heads[0]:>16s} {heads[1]:>22s}")
     for name, value in values.items():
+        if name in absent:
+            continue
         change = f"{value - earlier[name]:+22.3e}" if name in earlier else f"{'?':>22s}"
         typer.echo(f"{name:32s} {value:16.6f} {change}")
+    hidden = [n for n in values if n in absent]
+    if hidden:
+        typer.echo(
+            f"({len(hidden)} outputs not shown: boundaries the mesh doesn't have, such as "
+            "bodies that don't touch; counted as 0)"
+        )
     if earlier.keys() >= values.keys():
         before = energy_balance(cfg, earlier)
         typer.echo(f"energy balance mismatch {before_text}: {before.rel_error:.2e}")
@@ -194,6 +211,160 @@ def results(case: Annotated[Path, typer.Argument(exists=True, file_okay=False)])
         f"energy balance: in {balance.in_W:.6g} W, out {balance.out_W:.6g} W{stored}, "
         f"mismatch {balance.rel_error:.2e} (limit {limit:g})  {ok}"
     )
+
+
+@app.command()
+def paraview(
+    case: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    program: Annotated[
+        str | None,
+        typer.Option("--paraview", help="the ParaView program (default: found, see the docs)"),
+    ] = None,
+    plain: Annotated[
+        bool, typer.Option("--plain", help="open the case without foamtools' start-up script")
+    ] = False,
+    state: Annotated[
+        Path | None,
+        typer.Option(
+            "--state",
+            help="a ParaView state (.pvsm, File > Save State) to open this case in: its "
+            "slices, names, colours and camera, at this case's last time",
+        ),
+    ] = None,
+) -> None:
+    """Open a case in ParaView: every region at the last time, coloured by T in degC.
+    Slices, contours, streamlines and the rest are ParaView's. With --state, a view
+    saved in ParaView from another case of the same geometry."""
+    from foamtools.paraview import open_case, solved_times
+
+    try:
+        if not solved_times(case):
+            typer.echo(f"note: {case} has no solved time folders yet: only the initial fields")
+        if list(case.glob("processor*")) and not solved_times(case):
+            typer.echo(
+                "note: it's decomposed: in ParaView set the reader's Case Type to Decomposed"
+            )
+        exe, foam = open_case(case, program, plain, state)
+    except (RecipeError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"opening {foam} in {exe}" + (f" with the state {state}" if state else ""))
+
+
+@app.command()
+def plot(
+    case: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    out: Annotated[
+        Path | None, typer.Option("--out", help="folder for the PNGs (default <case>/plots)")
+    ] = None,
+) -> None:
+    """Draw a finished case's cut plots (the config's plots: planes) as PNGs: the
+    temperature on each plane, one colour scale for all."""
+    from foamtools.results.plots import draw_planes, read_planes
+
+    try:
+        prov = read_provenance(case)
+        planes_cfg = (prov["config"].get("plots") or {}).get("planes") or []
+        normals = {p["name"]: (p["normal"], float(p["at_m"])) for p in planes_cfg}
+        planes = read_planes(case)
+        if not planes:
+            raise RecipeError(
+                f"{case}: no cut plots in postProcessing/plots_* "
+                + (
+                    "(the run hasn't written them: they come at its end)"
+                    if normals
+                    else "(the config has no plots: planes)"
+                )  # fmt: skip
+            )
+        written = draw_planes(planes, normals, out or case / "plots", prov["config"]["name"])
+    except RecipeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    for plane, path in zip(planes, written, strict=True):
+        t = plane.values("T")
+        typer.echo(
+            f"{path}  ({len(t)} faces, {t.min() - 273.15:.2f} to {t.max() - 273.15:.2f} degC)"
+        )
+
+
+def _plots_json(case: Path, cfg) -> list[dict]:
+    """The config's cut plots, drawn into <case>/plots: one entry per plane with its PNG
+    (absolute, None when the run wrote no plane) and T range in K. A drawing that fails
+    is reported and left out, not fatal: the outputs still matter."""
+    from foamtools.results.plots import draw_planes, read_planes
+
+    planes_cfg = cfg.plots.planes if getattr(cfg, "plots", None) is not None else []
+    if not planes_cfg:
+        return []
+    normals = {p.name: (p.normal, p.at_m) for p in planes_cfg}
+    found = {p.name: p for p in read_planes(case)}
+    pngs: dict[str, Path] = {}
+    if found:
+        try:
+            drawn = draw_planes(list(found.values()), normals, case / "plots", cfg.name)
+            pngs = {p.stem: p.resolve() for p in drawn}
+        except (RecipeError, OSError, ValueError) as exc:
+            typer.echo(f"warning: cut plots not drawn: {exc}", err=True)
+    out = []
+    for p in planes_cfg:
+        t = found[p.name].values("T") if p.name in found else None
+        out.append({
+            "name": p.name, "normal": p.normal, "at_m": p.at_m,
+            "png": str(pngs[p.name]) if p.name in pngs else None,
+            "T_min_K": float(t.min()) if t is not None and len(t) else None,
+            "T_max_K": float(t.max()) if t is not None and len(t) else None,
+        })  # fmt: skip
+    return out
+
+
+def _results_json(
+    path: Path, case: Path, recipe, cfg, values, earlier, balance, absent=frozenset()
+) -> None:
+    """The results as the SOLIDWORKS add-in reads them: each output with its unit and
+    change, the balance, and whether the run finished. ``absent``: outputs of boundaries
+    the mesh doesn't have (their value is the stand-in 0); the add-in hides them."""
+    import json
+
+    finished, last = run_state(case, recipe.solver_for(cfg))
+    outputs = {o.name: o for o in recipe.outputs(cfg)}
+    rows = []
+    for name, value in values.items():
+        o = outputs.get(name)
+        rows.append({
+            "name": name, "value": value,
+            "change": value - earlier[name] if name in earlier else None,
+            "unit": o.unit if o else "", "quantity": o.quantity if o else "",
+            "region": o.region if o else None, "patch": o.patch if o else None,
+            "absent": name in absent,
+        })  # fmt: skip
+    doc = {
+        "foamtools_results": 1,
+        "case": case.resolve().name,
+        "finished": finished,
+        "last_time": last,
+        "window": list(cfg.run.window) if cfg.run.window is not None else None,
+        "change_over": cfg.run.write_every,
+        "outputs": rows,
+        "plots": _plots_json(case, cfg),
+        "balance": {
+            "in_W": balance.in_W,
+            "out_W": balance.out_W,
+            "stored_W": balance.stored_W,
+            "rel_error": balance.rel_error,
+            "limit": cfg.run.convergence.energy_balance_rel,
+        },
+    }
+    try:
+        text = json.dumps(doc, indent=1, allow_nan=False) + "\n"
+    except ValueError as exc:  # nan or inf in an output
+        raise RecipeError(
+            f"{case}: an output isn't a number ({exc}); not written to {path}"
+        ) from None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        raise RecipeError(f"can't write {path}: {exc}") from None
 
 
 @app.command()
@@ -592,12 +763,63 @@ def geometry_import(
     overwrite: Annotated[
         bool, typer.Option("--overwrite", help="replace STLs already in OUT")
     ] = False,
+    config: Annotated[
+        Path | None,
+        typer.Option(help="also write a draft config here (a new file), from the bodies"),
+    ] = None,
+    choices: Annotated[
+        Path | None,
+        typer.Option(
+            help="with --config: render the config from these choices (JSON; "
+            "replaces the config, keeping the old one as .previous)"
+        ),
+    ] = None,
+    gravity: Annotated[
+        str | None, typer.Option(help="draft config: the way down, e.g. -y, -z (default -y)")
+    ] = None,
+    ambient_degc: Annotated[
+        float | None, typer.Option(help="draft config: ambient, degC (default 25)")
+    ] = None,
 ) -> None:
     """Check and convert exported bodies (geometry solidworks, the Fusion script, or STLs
     saved by hand with --units): closed, outward, volume as in the CAD; written to OUT
-    as <name>.stl in metres, with a regions: snippet to paste into the config."""
+    as <name>.stl in metres, with a regions: snippet to paste into the config. With
+    --config, a draft config instead: materials from the CAD, mesh levels, a domain,
+    the outside air and the spaces the bodies enclose, flat contacts and their areas
+    (also in OUT/facts.json). With --choices too, the config is rendered from the
+    choices (the SOLIDWORKS add-in writes them): bodies left out, materials, heat
+    sources, emissivities, contact resistances, gravity, ambient, radiation."""
     from foamtools.geometry.importer import import_bodies, parse_renames, summary
 
+    picked = None
+    if choices is not None:
+        from foamtools.geometry.choices import read_choices
+
+        if config is None:
+            typer.echo("--choices: give --config too (the config it renders)", err=True)
+            raise typer.Exit(1)
+        if gravity is not None or ambient_degc is not None:
+            typer.echo("--choices: gravity and ambient come from the choices file; leave "
+                       "--gravity and --ambient-degc out", err=True)  # fmt: skip
+            raise typer.Exit(1)
+        try:
+            picked = read_choices(choices)
+        except RecipeError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
+        skip = [*(skip or []), *_known_bodies(src, picked.exclude)]
+        overwrite = True  # the choices own OUT: every import replaces it
+    elif config is not None:
+        from foamtools.geometry.draft import gravity_vector
+
+        if config.exists():
+            typer.echo(f"{config}: already there; give a new file for the draft", err=True)
+            raise typer.Exit(1)
+        try:
+            gravity_vector(gravity or "-y")
+        except ValueError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from None
     try:
         bodies = import_bodies(
             src, out, units=units, renames=parse_renames(name or []), skip=tuple(skip or ()),
@@ -607,7 +829,118 @@ def geometry_import(
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
     typer.echo(f"Wrote {len(bodies)} STL files to {out}")
-    typer.echo(summary(bodies, out, config_dir))
+    if config is None:
+        typer.echo(summary(bodies, out, config_dir))
+        return
+    _write_draft(src, out, bodies, config, gravity or "-y",
+                 25.0 if ambient_degc is None else ambient_degc, picked, choices)  # fmt: skip
+
+
+def _known_bodies(src: Path, names: list[str]) -> list[str]:
+    """The choices' left-out bodies that the export has (a body since hidden in the CAD
+    isn't exported: nothing to leave out)."""
+    from foamtools.geometry.importer import read_manifest
+
+    manifest = read_manifest(src)
+    if manifest is None:
+        return list(names)
+    there = {b.get("name") for b in manifest.get("bodies", [])}
+    return [n for n in names if n in there]
+
+
+def _write_draft(src, out, bodies, config: Path, gravity: str, ambient_degc: float,
+                 picked=None, choices_path: Path | None = None) -> None:  # fmt: skip
+    import json
+    import os
+    import re
+
+    from foamtools.geometry.choices import Choices
+    from foamtools.geometry.draft import render, survey
+    from foamtools.geometry.importer import read_manifest
+    from foamtools.geometry.stl import read_stl
+
+    manifest = read_manifest(src) or {}
+    source = manifest.get("document") or str(src)
+    if manifest.get("configuration"):
+        source += f" (configuration {manifest['configuration']})"
+    if manifest.get("source"):
+        source = f"{manifest['source']} {source}"
+    paths = {}
+    for b in bodies:
+        stl = (out / f"{b.name}.stl").resolve()
+        try:
+            paths[b.name] = Path(os.path.relpath(stl, config.resolve().parent)).as_posix()
+        except ValueError:  # another drive
+            paths[b.name] = stl.as_posix()
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", config.stem).strip("_.-") or "case"
+    typer.echo("Drafting the config (contacts, enclosed spaces) ...", err=True)
+    tris = {b.name: read_stl(out / f"{b.name}.stl") for b in bodies}
+    facts = survey(bodies, tris)
+    _forget_stale_stls(out, {b.name for b in bodies})
+    c = picked or Choices(gravity=gravity, ambient_degC=ambient_degc)
+    groups, lost, face_warnings = {}, [], []
+    if c.faces or c.sources or c.surface_goals:  # chosen faces: named groups
+        from foamtools.geometry.faces import grouped, match
+        from foamtools.geometry.stl import write_stl_groups
+
+        groups, lost, face_warnings = match(
+            c.faces, bodies, tris, dict(c.surfaces), dict(c.sources), dict(c.surface_goals)
+        )
+        for b in bodies:
+            if b.name in groups:
+                write_stl_groups(out / f"{b.name}.stl", grouped(b, tris[b.name], groups[b.name]))
+    try:
+        draft = render(facts, name=name, stl_paths=paths, source=source, choices=c,
+                       choices_file=None if picked is None else choices_path.name,
+                       face_groups=groups, unmatched_faces=lost)  # fmt: skip
+    except RecipeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    draft.warnings[:0] = face_warnings
+    doc = facts.to_json(c.background_cell_size_m)
+    doc["source"] = source
+    from foamtools.config.load import material_library
+
+    doc["library"] = {k: v for k, v in material_library().items() if v.get("phase") == "solid"}
+    (out / FACTS).write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
+    config.parent.mkdir(parents=True, exist_ok=True)
+    if config.exists():  # --choices: keep what it replaces
+        old = config.read_bytes()
+        if old != draft.text.encode("utf-8"):
+            config.with_name(config.name + ".previous").write_bytes(old)
+    config.write_text(draft.text, encoding="utf-8", newline="\n")
+    what = "config" if picked is not None else "draft config"
+    typer.echo(f"Wrote the {what} {config}: {draft.todo} TODO to fill in")
+    for w in draft.warnings:
+        typer.echo(f"  {w}", err=True)
+    for s in draft.spaces:
+        typer.echo(f"  enclosed space: about {1e6 * s.volume_m3:.3g} cm3 around "
+                   f"{tuple(round(x, 4) for x in s.point)} m")  # fmt: skip
+    typer.echo(f"  {len(draft.contacts)} flat contacts (areas in the config, under interfaces)")
+    for a, b, area in draft.overlaps:
+        typer.echo(f"  OVERLAP: {a} and {b} share volume ({1e6 * area:.3g} mm2 of surface "
+                   "inside the other): fix it in the CAD", err=True)  # fmt: skip
+
+
+FACTS = "facts.json"  # in the geometry folder: what the bodies show (for the add-in)
+
+
+def _forget_stale_stls(out: Path, now: set[str]) -> None:
+    """Delete the STLs an earlier import into OUT wrote (listed in its facts.json) that
+    this one didn't: a body left out since must not linger beside the others."""
+    import json
+
+    try:
+        before = json.loads((out / FACTS).read_text(encoding="utf-8"))
+        names = {b["name"] for b in before.get("bodies", [])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+    for n in sorted(names - now):
+        stale = out / f"{n}.stl"
+        if stale.is_file():
+            stale.unlink()
+            typer.echo(f"  removed {stale.name} (an earlier import's; not imported now)",
+                       err=True)  # fmt: skip
 
 
 @geometry_app.command("solidworks")
@@ -972,6 +1305,8 @@ def summary(cfg: CaseConfig) -> str:
     lines = [f"OK  {cfg.name}  (recipe {cfg.recipe}, geometry {cfg.geometry.mode})", "regions:"]
     for name, r in cfg.regions.items():
         power = f"  {r.power_W:g} W" if r.heat_sources else ""
+        if r.face_power_W:
+            power += f"  {r.face_power_W:g} W on faces"
         lines.append(f"  {name:16s} {r.type:6s} {r.material}{power}")
     if cfg.interfaces:
         lines.append("interfaces:")

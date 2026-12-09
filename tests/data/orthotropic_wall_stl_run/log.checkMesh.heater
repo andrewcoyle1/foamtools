@@ -1,0 +1,100 @@
+/*---------------------------------------------------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  2412                                  |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+Build  : v2412 OPENFOAM=2412 version=v2412
+Arch   : "LSB;label=32;scalar=64"
+Exec   : checkMesh -region heater
+Date   : Dec 08 2026
+Time   : 17:57:30
+Host   : Andrew-PC
+PID    : 472
+I/O    : uncollated
+Case   : /home/andrew/runs/ortho_build/orthotropic_wall_stl
+nProcs : 1
+trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
+fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
+allowSystemOperations : Allowing user-supplied system call operations
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+Create time
+
+Create mesh for time = 0
+
+Check mesh...
+
+Time = 0
+
+Mesh stats heater
+    points:           164
+    internal points:  0
+    faces:            201
+    internal faces:   39
+    cells:            40
+    faces per cell:   6
+    boundary patches: 3
+    point zones:      1
+    face zones:       1
+    cell zones:       2
+
+Overall number of cells of each type:
+    hexahedra:     40
+    prisms:        0
+    wedges:        0
+    pyramids:      0
+    tet wedges:    0
+    tetrahedra:    0
+    polyhedra:     0
+
+Checking topology...
+    Boundary definition OK.
+    Cell to face addressing OK.
+    Point usage OK.
+    Upper triangular ordering OK.
+    Face vertices OK.
+    Number of regions: 1 (OK).
+
+Checking patch topology for multiply connected surfaces...
+    Patch               Faces    Points     Surface topology
+    hot_end             1        4        ok (non-closed singly connected)  
+    sides               160      164      ok (non-closed singly connected)  
+    heater_to_spreader  1        4        ok (non-closed singly connected)  
+    ".*"                162      164      ok (closed singly connected)      
+
+
+Checking faceZone topology for multiply connected surfaces...
+    FaceZone            Faces    Points   Surface topology                  
+    heater_to_spreader  1        4        ok (non-closed singly connected)  
+
+Checking basic cellZone addressing...
+    CellZone            Cells        Points       Volume       BoundingBox
+    heater              40           164          6.2499999e-10 (0 0 0) (0.00025 0.00025 0.0099999998)
+    spreader            0            0            0            (1e+150 1e+150 1e+150) (-1e+150 -1e+150 -1e+150)
+
+Checking basic pointZone addressing...
+    PointZone           Points  BoundingBox
+    frozenPoints        0       (1e+150 1e+150 1e+150) (-1e+150 -1e+150 -1e+150)
+
+Checking geometry...
+    Overall domain bounding box (0 0 0) (0.00025 0.00025 0.0099999998)
+    Mesh has 1 geometric (non-empty/wedge) directions (0 0 1)
+    Mesh has 1 solution (non-empty) directions (0 0 1)
+    All edges aligned with or perpendicular to non-empty directions.
+    Boundary openness (-2.5633097e-16 -2.6927282e-16 0) OK.
+    Max cell openness = 1.0587912e-16 OK.
+    Max aspect ratio = 1 OK.
+    Minimum face area = 6.2499975e-08. Maximum face area = 6.25e-08.  Face area magnitudes OK.
+    Min volume = 1.5624994e-11. Max volume = 1.5625e-11.  Total volume = 6.2499999e-10.  Cell volumes OK.
+    Mesh non-orthogonality Max: 0 average: 0
+    Non-orthogonality check OK.
+    Face pyramids OK.
+    Max skewness = 2.7583096e-14 OK.
+    Coupled point location match (average 0) OK.
+
+Mesh OK.
+
+End
+

@@ -113,6 +113,9 @@ def test_open_boundary_heat_includes_what_the_air_carries():
     spec = settle_spec(cfg, list(outs.values()))
     assert "postProcessing/channel/H_outlet/0/surfaceFieldValue.dat - 2" in spec
     assert "m_outlet" not in spec  # watched through H
+    q = [line for line in spec.splitlines() if "wallHeatFlux" in line]
+    assert all(line.endswith(" mean") for line in q if " inlet " in line or " outlet " in line)
+    assert any(" walls " in line and not line.endswith(" mean") for line in q)
 
 
 def test_open_domain_face_in_stl_mode(tmp_path):
@@ -160,7 +163,8 @@ def test_open_domain_face_in_stl_mode_is_watched(tmp_path):
     case = build("heated_cube", tmp_path, edit)
     lines = (case / "system/settle").read_text().splitlines()
     assert "postProcessing/air/H_top/0/surfaceFieldValue.dat - 2 0.02 mean optional" in lines
-    assert "postProcessing/air/Q_air/0/wallHeatFlux.dat top 5 0.02 optional" in lines
+    # the heat conducted through it too (0.14.1): it swings with the plume
+    assert "postProcessing/air/Q_air/0/wallHeatFlux.dat top 5 0.02 mean optional" in lines
     assert "postProcessing/air/T_top_air/0/surfaceFieldValue.dat - 2 0.01 optional" in lines
     assert not any("m_top" in line for line in lines)  # watched through H
     # a boundary whose name starts with m is a surface, not a region's max or mean

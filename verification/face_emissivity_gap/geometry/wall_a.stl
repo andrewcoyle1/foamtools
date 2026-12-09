@@ -1,0 +1,90 @@
+solid gap_face
+  facet normal 0 0 0
+    outer loop
+      vertex 0.005 -0.002 -0.002
+      vertex 0.005 0.00225 -0.002
+      vertex 0.005 0.00225 0.00225
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.005 -0.002 -0.002
+      vertex 0.005 0.00225 0.00225
+      vertex 0.005 -0.002 0.00225
+    endloop
+  endfacet
+endsolid gap_face
+solid back
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 -0.002
+      vertex 0.0025 -0.002 0.00225
+      vertex 0.0025 0.00225 0.00225
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 -0.002
+      vertex 0.0025 0.00225 0.00225
+      vertex 0.0025 0.00225 -0.002
+    endloop
+  endfacet
+endsolid back
+solid sides
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 -0.002
+      vertex 0.005 -0.002 -0.002
+      vertex 0.005 -0.002 0.00225
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 -0.002
+      vertex 0.005 -0.002 0.00225
+      vertex 0.0025 -0.002 0.00225
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 0.00225 -0.002
+      vertex 0.0025 0.00225 0.00225
+      vertex 0.005 0.00225 0.00225
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 0.00225 -0.002
+      vertex 0.005 0.00225 0.00225
+      vertex 0.005 0.00225 -0.002
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 -0.002
+      vertex 0.0025 0.00225 -0.002
+      vertex 0.005 0.00225 -0.002
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 -0.002
+      vertex 0.005 0.00225 -0.002
+      vertex 0.005 -0.002 -0.002
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 0.00225
+      vertex 0.005 -0.002 0.00225
+      vertex 0.005 0.00225 0.00225
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 0.0025 -0.002 0.00225
+      vertex 0.005 0.00225 0.00225
+      vertex 0.0025 0.00225 0.00225
+    endloop
+  endfacet
+endsolid sides

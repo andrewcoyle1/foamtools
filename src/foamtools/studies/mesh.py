@@ -18,7 +18,6 @@ from __future__ import annotations
 import csv
 import json
 import math
-import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,7 +26,7 @@ from typing import Any
 from foamtools import __version__
 from foamtools.config.schema import CaseConfig
 from foamtools.provenance import config_hash
-from foamtools.recipes.base import RecipeError
+from foamtools.recipes.base import RecipeError, remove_tree
 from foamtools.results.gci import GridConvergence, cell_size, grid_convergence
 
 STUDY_FILE = "study.json"
@@ -147,7 +146,7 @@ def prepare_folder(folder: Path, names: list[str], overwrite: bool, what: str) -
     for name in old:
         case = folder / name
         if name not in names and "/" not in name and (case / "foamtools.json").is_file():
-            shutil.rmtree(case)
+            remove_tree(case)
     (folder / STUDY_FILE).unlink(missing_ok=True)
 
 

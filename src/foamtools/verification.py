@@ -18,7 +18,8 @@ def expected_yaml(
     source: str = "analytic",
     changing: frozenset[str] = frozenset(),
 ) -> str:
-    """The text of expected.yaml. ``tolerance`` is per unit (e.g. {"K": 0.01}).
+    """The text of expected.yaml. ``tolerance`` is per unit (e.g. {"K": 0.01}), or per
+    quantity where a quantity's name is a key (it wins over its unit's).
     ``changing``: quantities whose expected value is a mean over a time window of
     something still changing (transient problems), marked ``stationary: false`` so
     verify's drift test, meant for settled results, doesn't apply to them."""
@@ -36,7 +37,7 @@ def expected_yaml(
             f"  {name}:",
             f"    value: {value:.10g}",  # significant figures: W values can be ~1e-4
             f"    unit: {unit}",
-            f"    tolerance: {tolerance[unit]}",
+            f"    tolerance: {tolerance.get(name, tolerance[unit])}",
             f"    source: {source}",
         ]
         if name in changing:

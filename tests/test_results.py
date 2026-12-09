@@ -125,6 +125,51 @@ def test_cli_results_prints_balance():
     assert "energy balance" in result.output and "OK" in result.output
 
 
+def test_cli_results_json_for_the_addin(tmp_path):
+    """--json: every printed output with its unit and change, and the balance."""
+    out = tmp_path / "sub" / "results.json"
+    result = runner.invoke(app, ["results", str(RUN), "--json", str(out)])
+    assert result.exit_code == 0, result.output
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert doc["foamtools_results"] == 1 and doc["case"] == RUN.name
+    rows = {r["name"]: r for r in doc["outputs"]}
+    for line in result.output.splitlines():
+        name = line.split(" ")[0]
+        if name.startswith(("T_", "Q_")):
+            assert name in rows, name
+            assert abs(rows[name]["value"] - float(line.split()[1])) < 1e-6
+    assert rows["T_max_heater"]["unit"] == "K" and rows["T_max_heater"]["region"] == "heater"
+    b = doc["balance"]
+    assert b["in_W"] == pytest.approx(b["out_W"], rel=1e-6) and b["rel_error"] <= b["limit"]
+    assert b"\r" not in out.read_bytes()
+
+
+def test_outputs_of_boundaries_the_mesh_lacks_are_hidden(tmp_path):
+    """A boundary snappy left without faces (here each solid's piece of the other's end
+    face; on the enclosure, 151 contacts between bodies that don't touch) has no file:
+    its 0 W stand-in is kept for the balance but not printed, and marked `absent` in
+    the JSON so the add-in hides it too (9 Dec 2026)."""
+    fixture = ROOT / "tests" / "data" / "composite_wall_stl_run"
+    before = sorted(p.relative_to(fixture).as_posix() for p in fixture.rglob("*"))
+    # --json draws the cut plots into <case>/plots: on a copy, so the recorded run stays
+    # as recorded (it ran on the fixture itself until 10 Dec 2026, rewriting plots/ each run)
+    run = tmp_path / "composite_wall_stl_run"
+    shutil.copytree(fixture, run)
+    out = tmp_path / "results.json"
+    result = runner.invoke(app, ["results", str(run), "--json", str(out)])
+    assert result.exit_code == 0, result.output
+    assert sorted(p.relative_to(fixture).as_posix() for p in fixture.rglob("*")) == before
+    assert sorted(p.name for p in (run / "plots").glob("*.png")) == ["across.png", "along.png"]
+    printed = {line.split(" ")[0] for line in result.output.splitlines()}
+    assert "Q_cold_end_heater" not in printed and "Q_hot_end_spreader" not in printed
+    assert "Q_cold_end_spreader" in printed and "Q_hot_end_heater" in printed
+    assert "(2 outputs not shown: boundaries the mesh doesn't have" in result.output
+    rows = {r["name"]: r for r in json.loads(out.read_text(encoding="utf-8"))["outputs"]}
+    assert rows["Q_cold_end_heater"]["absent"] and rows["Q_cold_end_heater"]["value"] == 0
+    assert not rows["Q_cold_end_spreader"]["absent"]
+    assert sum(r["absent"] for r in rows.values()) == 2
+
+
 RUNS = sorted((ROOT / "tests" / "data").glob("*_run"))
 
 
@@ -151,6 +196,10 @@ def test_runs_recorded_for_all_problems():
         "heated_cube_run",
         "buoyant_annulus_run",
         "composite_wall_stl_run",
+        "orthotropic_wall_stl_run",
+        "orthotropic_radiating_gap_run",
+        "whitebody_gap_run",
+        "face_emissivity_gap_run",
     }
 
 

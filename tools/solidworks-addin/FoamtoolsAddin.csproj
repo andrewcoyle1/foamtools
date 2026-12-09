@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A SOLIDWORKS add-in: a COM server loaded into SOLIDWORKS, so .NET Framework (the
+       SOLIDWORKS interop assemblies are built for runtime v4.0.30319). -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>FoamtoolsAddin</AssemblyName>
+    <RootNamespace>Foamtools.SolidWorksAddin</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.10.0</Version>
+    <Deterministic>true</Deterministic>
+    <!-- Where SOLIDWORKS keeps its interop assemblies; override with
+         dotnet build -p:SolidWorksApi="D:\...\api\redist" -->
+    <SolidWorksApi Condition="'$(SolidWorksApi)' == ''">C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist</SolidWorksApi>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="Microsoft.VisualBasic" />
+    <!-- Copied beside the add-in: RegAsm loads them to register it (SOLIDWORKS keeps them
+         in its program folder, not the GAC: "Could not load file or assembly
+         SolidWorks.Interop.swpublished" otherwise). Inside SOLIDWORKS its own copies, the
+         same version, are found first in its program folder. -->
+    <Reference Include="SolidWorks.Interop.sldworks">
+      <HintPath>$(SolidWorksApi)\SolidWorks.Interop.sldworks.dll</HintPath>
+      <Private>true</Private>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swconst">
+      <HintPath>$(SolidWorksApi)\SolidWorks.Interop.swconst.dll</HintPath>
+      <Private>true</Private>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swpublished">
+      <HintPath>$(SolidWorksApi)\SolidWorks.Interop.swpublished.dll</HintPath>
+      <Private>true</Private>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Study.cs and Runner.cs don't touch SOLIDWORKS: the check project builds them alone. -->
+  <ItemGroup>
+    <Compile Remove="check\**" />
+  </ItemGroup>
+
+</Project>

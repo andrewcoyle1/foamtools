@@ -38,6 +38,25 @@ def read_stl(path: Path) -> list[Triangle]:
     return tris
 
 
+def read_stl_groups(path: Path) -> dict[str, list[Triangle]]:
+    """An ASCII STL's triangles per named solid (``solid <name>`` ... ``endsolid``), in
+    file order; solids of the same name are merged. A binary STL has no names: {}."""
+    data = Path(path).read_bytes()
+    if _is_binary(data):
+        return {}
+    groups: dict[str, list[Triangle]] = {}
+    name, start = "", 0
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    for i, line in enumerate(lines):
+        parts = line.split()
+        if parts and parts[0] == "solid":
+            name, start = (parts[1] if len(parts) > 1 else ""), i
+        elif parts and parts[0] == "endsolid":
+            tris = _read_ascii("\n".join(lines[start : i + 1]), path)
+            groups.setdefault(name, []).extend(tris)
+    return groups
+
+
 def _is_binary(data: bytes) -> bool:
     if len(data) < 84:
         return False
@@ -99,6 +118,22 @@ def write_stl(path: Path, name: str, tris: list[Triangle]) -> None:
         lines.append("    endloop")
         lines.append("  endfacet")
     lines.append(f"endsolid {name}")
+    Path(path).write_bytes(("\n".join(lines) + "\n").encode("ascii"))
+
+
+def write_stl_groups(path: Path, groups: list[tuple[str, list[Triangle]]]) -> None:
+    """Write several named ASCII solids into one file (a body with face groups), each
+    as :func:`write_stl` writes one."""
+    lines = []
+    for name, tris in groups:
+        lines.append(f"solid {name}")
+        for t in tris:
+            lines.append("  facet normal 0 0 0")
+            lines.append("    outer loop")
+            lines.extend(f"      vertex {v[0]:.9e} {v[1]:.9e} {v[2]:.9e}" for v in t)
+            lines.append("    endloop")
+            lines.append("  endfacet")
+        lines.append(f"endsolid {name}")
     Path(path).write_bytes(("\n".join(lines) + "\n").encode("ascii"))
 
 

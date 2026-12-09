@@ -10,7 +10,13 @@ from typing import Any, Literal
 
 from pydantic import PositiveFloat, PositiveInt, model_validator
 
-from foamtools.config.schema import CaseConfig, Strict, Vec3, normalise_temperature
+from foamtools.config.schema import (
+    CaseConfig,
+    Identifier,
+    Strict,
+    Vec3,
+    normalise_temperature,
+)
 
 
 class Ambient(Strict):
@@ -46,9 +52,55 @@ class ChtPhysics(Strict):
     radiation: Radiation | None = None
 
 
+class Plane(Strict):
+    """A cut plot (0.19.0): the plane ``<normal> = at_m`` through the whole model."""
+
+    name: Identifier
+    normal: Literal["x", "y", "z"]
+    at_m: float
+
+
+class Plots(Strict):
+    """Fields sampled at the end of the run, for pictures (``foamtools plot``)."""
+
+    planes: tuple[Plane, ...] = ()
+
+
 class ChtSteadyConfig(CaseConfig):
     recipe: Literal["cht-steady"]
     physics: ChtPhysics = ChtPhysics()
+    plots: Plots | None = None
+
+    @model_validator(mode="after")
+    def _plot_checks(self) -> ChtSteadyConfig:
+        if self.plots is None:
+            return self
+        errors: list[str] = []
+        lo, hi = self.extent_m()
+        seen: set[str] = set()
+        for i, p in enumerate(self.plots.planes):
+            k = "xyz".index(p.normal)
+            if p.name in seen:
+                errors.append(f"plots.planes.{i}.name: {p.name} twice")
+            seen.add(p.name)
+            if not lo[k] < p.at_m < hi[k]:
+                errors.append(
+                    f"plots.planes.{i}.at_m: {p.at_m:g} m is outside the model "
+                    f"({p.normal} from {lo[k]:g} to {hi[k]:g} m)"
+                )
+        if errors:
+            raise ValueError("\n".join(errors))
+        return self
+
+    def extent_m(self) -> tuple[list[float], list[float]]:
+        """The meshed space's box: the domain (stl mode) or the regions' boxes."""
+        if not self.blocks:
+            d = self.geometry.domain  # type: ignore[union-attr]
+            return list(d.min_m), list(d.max_m)
+        boxes = [r.box_m for r in self.regions.values() if r.box_m is not None]
+        lo = [min(b[0][i] for b in boxes) for i in range(3)]
+        hi = [max(b[1][i] for b in boxes) for i in range(3)]
+        return lo, hi
 
     @model_validator(mode="after")
     def _physics_checks(self) -> ChtSteadyConfig:

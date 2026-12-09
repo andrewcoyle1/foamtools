@@ -132,6 +132,55 @@ def test_sweep_builds_each_case_with_its_changes(tmp_path):
     assert again.exit_code == 1 and "--overwrite" in again.output
 
 
+def test_a_variant_can_start_from_its_own_base(tmp_path):
+    """A variant's `base` (another geometry rendered from the same choices, as the
+    add-in's What If dimension parameters make): its changes apply to that config."""
+    other = tmp_path / "geom_b" / "other.yaml"
+    other.parent.mkdir()
+    text = BASE.read_text(encoding="utf-8")
+    assert "description:" in text
+    other.write_text(text.replace("description:", "description: other geometry. ", 1))
+    body = (
+        "variants:\n  a: {}\n"
+        "  b: { base: geom_b/other.yaml, interfaces.0.contact.R_m2K_per_W: 3.0e-4 }\n"
+    )
+    s = read_sweep(sweep_file(tmp_path, body))
+    assert s.cases[0].base is None and s.cases[1].base == other.resolve()
+    assert s.cases[1].settings == {"interfaces.0.contact.R_m2K_per_W": 3.0e-4}
+    assert s.keys == ["interfaces.0.contact.R_m2K_per_W"]
+    folder = build(tmp_path, body)
+    study = json.loads((folder / "study.json").read_text())
+    assert "base" not in study["cases"][0]
+    assert study["cases"][1]["base"] == other.resolve().as_posix()
+    b = read_provenance(folder / "cw_b")["config"]
+    assert b["description"].startswith("other geometry.") and b["name"] == "cw_b"
+    assert b["interfaces"][0]["contact"]["R_m2K_per_W"] == 3.0e-4
+    a = read_provenance(folder / "cw_a")["config"]
+    assert not a["description"].startswith("other geometry.")
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("variants: { a: { base: nowhere.yaml } }\n", "variants.a.base: .*not found"),
+        ("variants: { a: { base: 3 } }\n", "variants.a.base: the config"),
+    ],
+)
+def test_a_variant_base_that_isnt_there_is_named(tmp_path, body, message):
+    with pytest.raises(RecipeError, match=message):
+        read_sweep(sweep_file(tmp_path, body))
+
+
+def test_a_variant_base_of_another_recipe_is_refused(tmp_path):
+    other = tmp_path / "other.yaml"
+    other.write_text(BASE.read_text(encoding="utf-8").replace("recipe: cht-steady", "recipe: x"))
+    body = "variants:\n  a: {}\n  b: { base: other.yaml }\n"
+    result = runner.invoke(
+        app, ["study", "sweep", str(sweep_file(tmp_path, body)), "--out", str(tmp_path / "out")]
+    )
+    assert result.exit_code == 1 and "case cw_b: its base" in result.output
+
+
 def test_sweep_refuses_a_case_the_recipe_rejects_before_writing_any(tmp_path):
     body = "parameters:\n  regions.heater.heat_sources.0.power_W: [5.0, -1.0]\n"
     result = runner.invoke(

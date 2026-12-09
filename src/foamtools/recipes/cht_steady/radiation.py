@@ -33,7 +33,7 @@ import math
 from typing import Any
 
 from foamtools.recipes.cht_steady.schema import ChtSteadyConfig
-from foamtools.recipes.cht_steady.topology import boundary_regions, neighbours
+from foamtools.recipes.cht_steady.topology import boundary_regions, face_zones, neighbours
 
 # hotRadiationRoomFvDOM constant/radiationProperties (fvDOMCoeffs, solverFreq)
 DEFAULT_N_PHI = 3
@@ -138,10 +138,16 @@ def emissivities(cfg: ChtSteadyConfig, fluid: str) -> dict[str, float]:
             # a patch the fluid doesn't have, or a solid's piece of a domain face: any
             # value; 1 keeps the dictionary complete
             found[bname] = eps if eps is not None and fluid in boundary_regions(cfg, b) else 1.0
+    zones = face_zones(cfg)
     for (owner, _), nbr in sorted(neighbours(cfg).items()):
         if owner == fluid:
             eps = cfg.regions[nbr].emissivity
             found[f"{fluid}_to_{nbr}"] = eps if eps is not None else 1.0
+            # 0.16.0: a face group's own patch, at the group's emissivity if it has one
+            for zone, solid, group in zones:
+                own = cfg.regions[solid].faces[group].emissivity  # type: ignore[index]
+                e = own if solid == nbr and own is not None else eps
+                found[f"{zone}_{fluid}_to_{nbr}"] = e if e is not None else 1.0
     if not cfg.blocks:  # stray patches named after STL solids (fields.py, 0.10.1)
         for name in cfg.solids():
             if cfg.regions[name].stl is not None and name not in found:

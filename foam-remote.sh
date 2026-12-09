@@ -413,7 +413,17 @@ dash_frame() {  # <running 0/1>
         echo "settle: the run stops once every output varies less than its limit over the window"
         echo "checked $(head -n 1 .settle.status)"
         printf '%-28s %-8s %10s %10s\n' output state varied limit
-        tail -n +2 .settle.status
+        # Moving rows first: the dashboard is cut to the window, and an enclosure has
+        # ~60 series (one run went on to endTime held by a row below the screen's edge).
+        # Absent optional series (patches with no faces) on one line.
+        tail -n +2 .settle.status | awk '
+            $(NF - 2) == "moving" { print; next }
+            $(NF - 2) == "absent" { absent++; next }
+            { rest = rest $0 "\n" }
+            END {
+                printf "%s", rest
+                if (absent) printf "(%d absent: optional outputs with no faces, settled)\n", absent
+            }'
     elif [ -f settle.log ]; then
         echo
         echo "settle: $(tail -n 1 settle.log)"

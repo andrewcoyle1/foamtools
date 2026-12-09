@@ -5,7 +5,7 @@ loading) and `src/foamtools/recipes/cht_steady/schema.py` (`cht-steady` physics)
 `tests/test_config.py` checks one rule per test, and checks that both examples below
 stay valid. If you change the format, change this document in the same commit.
 
-**What `cht-steady` 0.13.3 builds.** The format describes more than the recipe builds
+**What `cht-steady` 0.16.0 builds.** The format describes more than the recipe builds
 yet. Everything below is accepted by the schema; the recipe rejects at build time,
 with a message, what it can't build yet:
 
@@ -15,7 +15,7 @@ with a message, what it can't build yet:
 | solids, laminar buoyant air (`flow: laminar`) | `flow: k_omega_sst` |
 | radiation from solid walls to ambient (`convective` with `emissivity`); radiation through fluids (`physics.radiation.model: fvDOM`; 0.12.0) | `viewFactor`; `environment_T` other than ambient |
 | `adiabatic`, `fixed_temperature`, `heat_flux`, `convective`, `wall`, `empty`, `open` (fluids; 0.9.0) | `open` on STL surfaces |
-| isotropic conductivity | orthotropic `k_W_per_mK` |
+| isotropic conductivity; orthotropic `k_W_per_mK: [kx, ky, kz]` along x, y, z (0.15.0; the solid may not own a heat-carrying boundary, and two may not touch) | `axes` other than `global` |
 | serial and parallel solving (`run.parallel`) | parallel meshing |
 | contact resistance between solids, blocks and stl mode | |
 | stl cases with solids only (no air) | |
@@ -25,6 +25,8 @@ with a message, what it can't build yet:
 | parameter sweeps (`foamtools study sweep`; foamtools 0.2.0) | |
 | stl mode: solids without an STL (`point_inside_m`; 0.10.0), `mesh.max_cells` (0.10.0) | refinement levels on a solid without an STL |
 | stl mode: sealed fluids (`sealed: true`, air enclosed by STL bodies; 0.14.0) | |
+| stl mode: face groups with their own `emissivity` (`regions.<solid>.faces`; 0.16.0), surface heat sources (`power_W`; 0.17.0) and surface goals (`goal`; 0.18.0) | face groups from a binary STL |
+| cut plots: `plots.planes` (temperature on fixed planes, written at the end of the run; 0.19.0) | other fields; planes not along an axis |
 
 A config describes one case: what the regions are, what they're made of, how they
 touch, what the boundaries do and how fine the mesh is. The recipe turns it into an
@@ -89,9 +91,9 @@ materials:
 ```
 
 Version 1 supports constant properties only. Temperature-dependent properties can
-come later as an alternative form of the same keys. Whether v2512's solid thermo
-supports the orthotropic form directly must be checked when the recipe is built; if
-it doesn't, the schema rejects it with a clear error rather than silently using one k.
+come later as an alternative form of the same keys. Orthotropic k is built from
+cht-steady 0.15.0 (`constAnIso` solid transport, verified on orthotropic_wall_stl);
+`axes` takes only `global` so far.
 
 ## Geometry
 
@@ -173,6 +175,10 @@ regions:
     heat_sources:
       - { power_W: 25 }                # total power, spread uniformly over the region
     emissivity: 0.85                   # solids: their faces seen by the air (radiation on)
+    faces:                             # stl mode, solids: per face group (0.16.0)
+      top: { emissivity: 0.12 }        # `solid top` in the STL; other faces: emissivity
+      pad: { power_W: 3, goal: pad }   # a surface heat source on `solid pad` (0.17.0),
+                                       # and a goal on its faces (0.18.0)
     mesh: { level: [4, 5] }            # stl mode, 3D: surface refinement min/max level
 ```
 
@@ -206,6 +212,23 @@ regions:
   a case with air: for each solid next to a fluid in blocks mode, every solid in stl
   mode (which regions touch is known only after meshing). It sets every face the
   solid shows the air, interfaces included.
+
+- **Face groups** (`faces`, stl mode, solids with an STL; 0.16.0): an ASCII STL may hold
+  several named solids (`solid top` ... `endsolid top`), together the closed body.
+  `faces.<name>` gives that group settings of its own: `emissivity` (the solid's
+  `emissivity` applies to its other faces) and `power_W` (0.17.0), a surface heat
+  source: W generated at those faces, put into the solid's cells beside them (so the
+  face runs about q dx / 2k cooler than a source exactly on it; recipe README), and
+  counted in the total heat in. A group whose faces end up with no mesh faces stops
+  the Allrun. `goal` (0.18.0) names a surface goal: the case reports `T_mean_<goal>`,
+  `T_max_<goal>` and `Q_<goal>` (into the solid) over every group of that solid with
+  that goal (Flow Simulation's goals on faces). A goal is on one solid, and its name
+  can't be a region's, a boundary's or contain `_to_`. A name the STL lacks is an error naming the
+  ones it has (a binary STL has none). Group names are lower-case identifiers; a
+  group's patches are named `<solid>_<group>_<a>_to_<b>`, so two `<solid>_<group>`
+  that read alike are rejected. Outputs keep their names (`T_<a>_to_<b>`,
+  `Q_<a>_to_<b>` include the groups' faces). `foamtools geometry import --choices`
+  writes such STLs from CAD faces.
 
 ## Interfaces
 
@@ -282,6 +305,22 @@ grey diffuse surfaces: solids at their `emissivity`, `wall` boundaries at theirs
 `open` faces black at their face temperature. Heat flows through walls include
 radiation, and so does the conducted part of an open boundary's heat; each open
 boundary also reports that radiative part as `Q_rad_<name>` (radiation in through it). A case with no fluid ignores `physics.radiation`.
+
+## Plots (`cht-steady` 0.19.0)
+
+```yaml
+plots:
+  planes:
+    - { name: soc_z, normal: z, at_m: 0.0035 }   # the plane z = 3.5 mm, every region it cuts
+```
+
+Each plane is written once, at the end of the run, as
+`postProcessing/plots_<region>/<time>/<name>.vtk`: the cut cells' T (each the cell's
+own value, not interpolated to the plane). `at_m` must lie strictly inside the domain
+(stl) or the regions' extent (blocks); names must differ. `foamtools plot <case>` draws
+them as PNGs in `<case>/plots` (°C, one colour scale across the planes, the hottest
+face marked); `foamtools results --json` draws them too and lists them. Optional: with
+no `plots`, nothing is sampled.
 
 ## Mesh and run
 
@@ -431,6 +470,11 @@ foamtools study results <out>/<sweep> [--outputs "T_max_*,Q_*"] [--celsius] [--c
   exist in the base config: a misspelt region is an error, not a new region. `name`,
   `recipe` and `foamtools` can't be changed. STL paths in a change are relative to the
   base config's folder.
+- A **variant's own base**: `b: { base: geometry_b/case.yaml, regions.tray.emissivity: 0.5 }`
+  starts that variant from another config (relative to the sweep file, same recipe):
+  another geometry rendered from the same choices, as the SOLIDWORKS add-in's What If
+  dimension parameters make. Its changes apply to that config and its STL paths are
+  relative to that config's folder; study.json records the case's `base`.
 - **Case names**: `<sweep>_<variant>` (variants only), `<sweep>_<k>` (a grid only, k
   numbered from 0, zero-padded so they sort), `<sweep>_<variant>_<k>` (both). Sweep
   and variant names are lower case, digits and `_` (`a`, `b`, `conv`, `rad`), since

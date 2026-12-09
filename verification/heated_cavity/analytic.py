@@ -82,9 +82,7 @@ TOLERANCE = {"1": 0.045}  # 2 % of 2.243; justified in README.md
 
 def expected_yaml(p: Params = Params()) -> str:
     params = {**asdict(p), "delta_T": delta_T(p), "depth": p.depth}
-    return _format(
-        "heated_cavity", params, solve(p), UNITS, TOLERANCE, source="de Vahl Davis 1983"
-    )
+    return _format("heated_cavity", params, solve(p), UNITS, TOLERANCE, source="de Vahl Davis 1983")
 
 
 def measure_yaml(p: Params = Params()) -> str:

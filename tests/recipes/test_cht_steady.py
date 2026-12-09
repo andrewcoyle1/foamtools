@@ -37,6 +37,7 @@ def test_expected_files(case):
     assert names == {
         "Allclean",
         "Allrun",
+        "composite_wall.foam",  # ParaView's reader opens the case by it (0.20.0)
         "foamtools.json",
         "0.orig/heater/T",
         "0.orig/heater/p",
@@ -60,7 +61,7 @@ def test_expected_files(case):
 
 def test_every_dictionary_rereads(case):
     for rel in files_of(case):
-        if rel.name in ("Allrun", "Allclean", "foamtools.json"):
+        if rel.name in ("Allrun", "Allclean", "foamtools.json") or rel.suffix == ".foam":
             continue
         f = FoamFile(case / rel)
         assert "FoamFile" in f, rel
@@ -168,17 +169,56 @@ def test_provenance_records_recipe(case):
     assert prov["config"]["regions"]["heater"]["heat_sources"] == [{"power_W": 5.0}]
 
 
+def test_orthotropic_solid_conducts_along_its_axes(raw, tmp_path):
+    raw["materials"]["heater_si"]["k_W_per_mK"] = [150, 100, 15]
+    case = get_recipe("cht-steady").generate(raw, tmp_path / "wall", git=GIT)
+    thermo = FoamFile(case / "constant/heater/thermophysicalProperties")
+    assert thermo["thermoType"]["transport"] == "constAnIso"
+    assert list(thermo["mixture"]["transport"]["kappa"]) == [150, 100, 15]
+    assert thermo["coordinateSystem"]["type"] == "cartesian"
+    assert thermo["coordinateSystem"]["rotation"]["type"] == "none"
+    other = FoamFile(case / "constant/spreader/thermophysicalProperties")
+    assert other["thermoType"]["transport"] == "constIso" and "coordinateSystem" not in other
+    # the coupled wall: n.K.n on the orthotropic side, the usual k on the other
+    heater = FoamFieldFile(case / "0.orig/heater/T")["boundaryField"]["heater_to_spreader"]
+    assert heater["kappaMethod"] == "directionalSolidThermo"
+    assert heater["alphaAni"] == "Anialpha"
+    spreader = FoamFieldFile(case / "0.orig/spreader/T")["boundaryField"]["spreader_to_heater"]
+    assert spreader["kappaMethod"] == "solidThermo" and "alphaAni" not in spreader
+    # the heater's heat through the contact is read from the spreader's side
+    outs = {o.name: o for o in get_recipe("cht-steady").outputs(
+        get_recipe("cht-steady").validate(raw))}  # fmt: skip
+    q = outs["Q_heater_to_spreader"]
+    assert (q.region, q.patch, q.scale) == ("spreader", "spreader_to_heater", -1.0)
+
+
 @pytest.mark.parametrize(
     "change, message",
     [
-        (lambda r: r["materials"]["heater_si"].update(k_W_per_mK=[55, 55, 2]), "orthotropic"),
+        # the spreader owns cold_end (fixed temperature): its heat flow couldn't be read
+        (lambda r: r["materials"]["spreader_al"].update(k_W_per_mK=[167, 167, 50]),
+         "boundaries.cold_end: fixed_temperature on the orthotropic solid spreader"),
+        (lambda r: [r["materials"][m].update(k_W_per_mK=[1, 2, 3]) for m in r["materials"]],
+         "two orthotropic solids that may touch"),
     ],
-)
+)  # fmt: skip
 def test_unsupported_features_are_rejected(raw, tmp_path, change, message):
     change(raw)
     with pytest.raises(RecipeError, match=message):
         get_recipe("cht-steady").generate(raw, tmp_path / "x", git=GIT)
     assert not (tmp_path / "x").exists()
+
+
+def test_orthotropic_stl_solid_is_kept_off_heat_carrying_domain_faces(tmp_path):
+    problem = ROOT / "verification" / "orthotropic_wall_stl"
+    raw, base = load_config(problem / "case.yaml")
+    case = get_recipe("cht-steady").generate(raw, tmp_path / "o", git=GIT, base_dir=base)
+    allrun = (case / "Allrun").read_text(encoding="utf-8")
+    # cold_end (fixed T) is split over both solids: only the meshed case shows which
+    # touches it, so the Allrun refuses the heater there; hot_end (adiabatic) is fine
+    assert "n=$(patch_faces heater cold_end)" in allrun
+    assert "patch_faces heater hot_end" not in allrun
+    assert "patch_faces spreader" not in allrun
 
 
 def test_stl_mode_allows_one_unsealed_fluid_region_at_most(tmp_path):

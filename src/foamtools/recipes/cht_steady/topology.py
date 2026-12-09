@@ -117,6 +117,63 @@ def neighbours(cfg: CaseConfig) -> dict[tuple[str, str], str]:
     return {(a, b): b for a in names for b in names if a != b}
 
 
+def surface_goals(cfg: CaseConfig) -> list[tuple[str, str, list[str]]]:
+    """(goal, solid, patches) for every surface goal (``regions.<solid>.faces.<group>.goal``,
+    0.18.0), by goal name: the patches its groups may have on the solid's side after the
+    split, ``<zone>_<solid>_to_<nbr>`` for each group and every other region."""
+    found: dict[str, tuple[str, list[str]]] = {}
+    for zone, region, group in face_zones(cfg):
+        goal = cfg.regions[region].faces[group].goal  # type: ignore[index]
+        if goal is not None:
+            sides = found.setdefault(goal, (region, []))[1]
+            sides += [f"{zone}_{region}_to_{n}" for n in cfg.regions if n != region]
+    return [(g, r, sides) for g, (r, sides) in sorted(found.items())]
+
+
+def face_zones(cfg: CaseConfig) -> list[tuple[str, str, str]]:
+    """(zone, region, group) for every face group a solid's STL names in
+    ``regions.<solid>.faces`` (stl mode; 0.16.0), in region order, then by group.
+
+    After snappyHexMesh, topoSet puts the mesh faces on each group's triangles into a
+    faceZone named ``<region>_<group>``; ``splitMeshRegions -useFaceZones`` then gives
+    those faces their own interface patches, ``<zone>_<a>_to_<b>`` (both sides), beside
+    the ``<a>_to_<b>`` that holds the rest. One emissivity per patch is what fvDOM's
+    boundaryRadiationProperties takes (``lookup``), so a face with its own emissivity
+    needs a patch of its own."""
+    if cfg.blocks:
+        return []
+    return [
+        (f"{name}_{group}", name, group)
+        for name in cfg.solids()
+        for group in sorted(cfg.regions[name].faces or {})
+    ]
+
+
+def face_sources(cfg: CaseConfig) -> list[tuple[str, str, float]]:
+    """(zone, region, power_W) for every face group with a surface heat source (0.17.0).
+
+    The power goes into the solid's cells beside the group's faces: once split, the
+    group's faces are the patches ``<zone>_<region>_to_<nbr>``; topoSet in the region
+    takes their owner cells into a cellZone ``<zone>_source`` (``source_set_dict``),
+    and a scalarSemiImplicitSource on that zone generates the power (as volume sources
+    do, on a zone instead of the whole region). Half a cell of conduction lies between
+    where the power is generated and the face: the face runs about q dx / 2k off the
+    exact surface source's temperature on the solid's side."""
+    return [
+        (zone, region, power)
+        for zone, region, group in face_zones(cfg)
+        if (power := cfg.regions[region].faces[group].power_W) is not None  # type: ignore[index]
+    ]
+
+
+def interface_pieces(cfg: CaseConfig, owner: str, nbr: str) -> list[str]:
+    """The face-group patches that hold part of the interface <owner>_to_<nbr> (with
+    face groups; empty without). Every zone, not only the owner's or the neighbour's:
+    a group's faces lie on its solid, but castellation can hand a sliver of a solid to
+    another region, and a patch that exists without a field entry stops the solver."""
+    return [f"{zone}_{owner}_to_{nbr}" for zone, _, _ in face_zones(cfg)]
+
+
 def temperature_patches(cfg: CaseConfig) -> list[tuple[str, str]]:
     """(patch, region) for every non-empty external patch and every interface side."""
     found = [
@@ -138,3 +195,15 @@ def reference_pressure(cfg: CaseConfig) -> float:
     """Ambient pressure if given, else 1 bar. Solids carry a p field they don't use."""
     ambient = getattr(cfg.physics, "ambient", None)
     return ambient.p_Pa if ambient is not None else DEFAULT_P_Pa
+
+
+def orthotropic_regions(cfg: CaseConfig) -> list[str]:
+    """Solid regions whose material has k along x, y, z (0.15.0)."""
+    from foamtools.config.schema import SolidMaterial
+
+    found = []
+    for name, r in cfg.regions.items():
+        mat = cfg.materials.get(r.material) if r.type == "solid" else None
+        if isinstance(mat, SolidMaterial) and mat.orthotropic:
+            found.append(name)
+    return found

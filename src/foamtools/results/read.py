@@ -90,7 +90,10 @@ def _rows(
     rows = table.rows
     if output.patch is not None and "patch" in table.columns:
         pcol = table.columns.index("patch")
-        rows = [r for r in rows if r[pcol] == output.patch]
+        if output.pieces:
+            rows = _summed(rows, pcol, col, {output.patch, *output.pieces})
+        else:
+            rows = [r for r in rows if r[pcol] == output.patch]
         if not rows:
             raise RecipeError(f"{path}: no rows for patch {output.patch!r}")
     if rows and not _numeric(rows[-1], col):
@@ -101,6 +104,26 @@ def _rows(
     if bad is not None:
         raise RecipeError(f"{path}: a row that isn't numbers: {' '.join(bad)!r}")
     return path, rows, col
+
+
+def _summed(rows: list[list[str]], pcol: int, col: int, patches: set[str]) -> list[list[str]]:
+    """One row per time: the rows of ``patches`` at that time with their ``col`` values
+    added (a surface split over several patches: an interface and its face groups'
+    shares of it). A time whose rows aren't all numbers keeps a non-numeric value, so a
+    half-written last time is dropped as any other."""
+    by_time: dict[str, list[str]] = {}
+    for r in rows:
+        if len(r) <= max(pcol, col) or r[pcol] not in patches:
+            continue
+        if r[0] not in by_time:
+            by_time[r[0]] = list(r)
+        else:
+            row = by_time[r[0]]
+            try:
+                row[col] = repr(float(row[col]) + float(r[col]))
+            except ValueError:
+                row[col] = "-"
+    return list(by_time.values())
 
 
 def _numeric(row: list[str], col: int) -> bool:
@@ -209,6 +232,31 @@ def read_outputs(
             if o.missing_value is not None:
                 values[o.name] = o.missing_value
     return _add_sums(outputs, values)
+
+
+def absent_outputs(
+    case_dir: Path,
+    outputs: list[Output],
+    window: tuple[float, float] | None = None,
+    mean_over: float | None = None,
+) -> set[str]:
+    """Names of optional outputs the run wrote nothing for: a patch the mesh doesn't
+    have (two bodies that don't touch, a domain face outside a region). read_outputs
+    gives them their ``missing_value`` (0 W) or leaves them out; tables hide them. A sum
+    is absent when all its parts are."""
+    files = dat_files(case_dir)
+    gone: set[str] = set()
+    for o in outputs:
+        if o.parts or not o.optional:
+            continue
+        try:
+            read_output(case_dir, o, files, window, mean_over)
+        except RecipeError:
+            gone.add(o.name)
+    for o in outputs:
+        if o.parts and all(p in gone for p in o.parts):
+            gone.add(o.name)
+    return gone
 
 
 def _add_sums(outputs: list[Output], values: dict[str, float]) -> dict[str, float]:

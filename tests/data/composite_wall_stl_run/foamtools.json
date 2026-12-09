@@ -88,7 +88,9 @@
     },
     "mesh": {
       "background_cell_size_m": 0.0005,
-      "refinement_offset": 0
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
     },
     "name": "composite_wall_stl",
     "physics": {
@@ -97,12 +99,27 @@
       "gravity_m_per_s2": null,
       "radiation": null
     },
+    "plots": {
+      "planes": [
+        {
+          "at_m": 0.00025,
+          "name": "along",
+          "normal": "y"
+        },
+        {
+          "at_m": 0.0101,
+          "name": "across",
+          "normal": "x"
+        }
+      ]
+    },
     "recipe": "cht-steady",
     "regions": {
       "heater": {
         "box_m": null,
         "cells": null,
         "emissivity": null,
+        "faces": null,
         "heat_sources": [
           {
             "power_W": 0.0125
@@ -111,6 +128,7 @@
         "material": "heater_si",
         "mesh": null,
         "point_inside_m": null,
+        "sealed": null,
         "stl": "geometry/heater.stl",
         "type": "solid"
       },
@@ -118,10 +136,12 @@
         "box_m": null,
         "cells": null,
         "emissivity": null,
+        "faces": null,
         "heat_sources": [],
         "material": "spreader_al",
         "mesh": null,
         "point_inside_m": null,
+        "sealed": null,
         "stl": "geometry/spreader.stl",
         "type": "solid"
       }
@@ -129,18 +149,20 @@
     "run": {
       "convergence": {
         "energy_balance_rel": 0.001,
-        "residual": 1e-08
+        "residual": 1e-08,
+        "stop_when_settled": null
       },
       "iterations": 2000,
       "parallel": null,
+      "transient": null,
       "write_interval": 500
     }
   },
-  "config_hash": "8929266002a534c00b872e053cc079307f89b122da16197fe4717190bb4eb182",
-  "foamtools_version": "0.1.0",
+  "config_hash": "315b11b1573e9c2677a59987a9bde8aa06f8df603105e46125e7bee27c3c558b",
+  "foamtools_version": "0.2.0",
   "git": {
-    "commit": "db8fd0c8673f9832d63198ded9e0290e166e24ac",
-    "dirty": true
+    "commit": null,
+    "dirty": null
   },
   "inputs": {
     "geometry/heater.stl": "73675399f9cda68947c8ae26f00aee855043f90fc3d55e4931ec37721e654a7b",
@@ -151,6 +173,6 @@
     "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
     "name": "cht-steady",
     "solver": "chtMultiRegionSimpleFoam",
-    "version": "0.4.0"
+    "version": "0.19.0"
   }
 }

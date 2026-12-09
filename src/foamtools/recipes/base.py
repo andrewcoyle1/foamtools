@@ -8,7 +8,11 @@ creates the case directory, calls ``build`` and writes ``foamtools.json``.
 
 from __future__ import annotations
 
+import os
 import shutil
+import stat
+import sys
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +57,10 @@ class Output:
     column: str  # e.g. "max(T)"
     region: str | None = None
     patch: str | None = None
+    # Patches that hold more of the same surface (0.16.0: a face group's share of an
+    # interface): a temperature is averaged over ``patch`` and these together, a
+    # wallHeatFlux value is summed over them, time by time. Any of them may be missing.
+    pieces: tuple[str, ...] = ()
     # A patch that may have no faces after meshing (an stl-mode domain face lying
     # entirely outside the fluid): its output may be missing. ``missing_value`` is then
     # used if given (a patch with no faces carries no heat), else the output is omitted.
@@ -71,6 +79,42 @@ class Output:
     # the last row (flows through open faces, which swing with a buoyant plume from one
     # iteration to the next). Its drift is that mean against its first half's.
     steady_mean: bool = False
+
+
+# A folder Windows won't let go of for a moment (a sync client such as OneDrive
+# uploading it, an antivirus scan) is tried again for REMOVE_TRIES x REMOVE_WAIT s.
+REMOVE_TRIES = 30
+REMOVE_WAIT = 1.0
+
+
+def remove_tree(path: Path) -> None:
+    """``shutil.rmtree`` that clears read-only marks and waits out PermissionError
+    (WinError 5). Both seen 9 Dec 2026 on an add-in study's case in a OneDrive folder:
+    `build --overwrite` was refused while OneDrive still held files built a minute
+    earlier, and then for good by an empty folder OneDrive had marked read-only (Windows
+    won't delete a read-only folder, however long it waits)."""
+    for attempt in range(REMOVE_TRIES):
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=_writable_again)
+            else:  # pragma: no cover - onexc is new in 3.12
+                shutil.rmtree(path, onerror=_writable_again)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if attempt == REMOVE_TRIES - 1:
+                raise
+            time.sleep(REMOVE_WAIT)
+
+
+def _writable_again(func: Any, target: str, exc: Any) -> None:
+    """rmtree's error handler: clear the read-only mark and try once more; anything
+    else (or a second refusal) goes back to rmtree's caller."""
+    if not os.path.lexists(target):
+        return
+    os.chmod(target, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+    func(target)
 
 
 class Recipe(ABC):
@@ -160,7 +204,7 @@ class Recipe(ABC):
                     f"{case_dir} isn't a case foamtools built (no foamtools.json), so "
                     "--overwrite won't delete it: move it or build under another name"
                 )
-            shutil.rmtree(case_dir)
+            remove_tree(case_dir)
         case_dir.mkdir(parents=True)
         self.source_dir = Path(base_dir) if base_dir is not None else None
         try:

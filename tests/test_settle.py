@@ -261,3 +261,39 @@ def test_optional_series_present_is_judged(tmp_path):
     (case / "system/settle").write_text(spec, newline="\n")
     r = settled(tmp_path)
     assert r.returncode == 1 and "T_b varied 0.99" in r.stdout
+
+
+@pytestmark_bash
+def test_watch_lists_moving_rows_first(tmp_path):
+    # 0.14.1: an enclosure watches ~60 series and the dashboard is cut to the window;
+    # one run went on to endTime held by a row below its edge. Moving rows come first,
+    # absent optional ones fold into one line.
+    case = tmp_path / "cases" / "c"
+    (case / "system").mkdir(parents=True)
+    (case / "system/controlDict").write_text("application chtMultiRegionSimpleFoam;\n")
+    (case / "log.chtMultiRegionSimpleFoam").write_text("Time = 1\n", newline="\n")
+    rows = [
+        ("T_max_air", "settled", "0.002"),
+        ("T_mounting_lid", "absent", "-"),
+        ("T_open_faces_soc", "absent", "-"),
+        ("Q_air mounting", "settled", "0.0077"),
+        ("Q_air open_faces", "moving", "0.0721"),
+        ("H_open_faces (mean)", "moving", "0.0254"),
+    ]
+    (case / ".settle.status").write_text(
+        "16:54:47 iteration 5854, window 250 iterations\n"
+        + "".join(f"{label:<28} {state:<8} {v:>10} {'0.02':>10}\n" for label, state, v in rows),
+        newline="\n",
+    )
+    r = subprocess.run(
+        [BASH, str(HELPER), "watch", "c"],
+        env={"FOAM_CASES": str(tmp_path / "cases"), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    labels = ("Q_air open_faces", "H_open_faces", "T_max_air", "Q_air mounting")
+    order = [out.index(s) for s in labels]
+    assert order == sorted(order), out
+    assert "T_mounting_lid" not in out and "(2 absent: optional outputs" in out

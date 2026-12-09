@@ -1,22 +1,21 @@
 /*---------------------------------------------------------------------------*\
 | =========                 |                                                 |
 | \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
-|  \\    /   O peration     | Version:  2512                                  |
+|  \\    /   O peration     | Version:  2412                                  |
 |   \\  /    A nd           | Website:  www.openfoam.com                      |
 |    \\/     M anipulation  |                                                 |
 \*---------------------------------------------------------------------------*/
-Build  : _87ed40d256-20251219 OPENFOAM=2512 version=v2512
+Build  : v2412 OPENFOAM=2412 version=v2412
 Arch   : "LSB;label=32;scalar=64"
 Exec   : checkMesh -region spreader
-Date   : Dec 06 2026
-Time   : 12:54:40
-Host   : Andrews-Mac-mini.local
-PID    : 54142
+Date   : Dec 09 2026
+Time   : 13:15:27
+Host   : Andrew-PC
+PID    : 471
 I/O    : uncollated
-Case   : /Users/andrewcoyle/cases/composite_wall_stl
+Case   : /home/andrew/runs/plots/v/composite_wall_stl
 nProcs : 1
 trapFpe: Floating point exception trapping enabled (FOAM_SIGFPE).
-memory pool : not available
 fileModificationChecking : Monitoring run-time modified files using timeStampMaster (fileModificationSkew 5, maxFileModificationPolls 20)
 allowSystemOperations : Allowing user-supplied system call operations
 

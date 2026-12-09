@@ -1,0 +1,166 @@
+{
+  "config": {
+    "boundaries": {
+      "cold_end": {
+        "condition": {
+          "T_K": 323.15,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "z+"
+          ]
+        }
+      },
+      "hot_end": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "z-"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "x-",
+            "x+",
+            "y-",
+            "y+"
+          ]
+        }
+      }
+    },
+    "description": "composite_wall_stl along z with an orthotropic heater (k 150/100/15 along x/y/z): the solver's directional conductivity, the coupled wall's n.K.n, and heat flows of the orthotropic solid read from its neighbour. Exact solution in analytic.py.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.00025,
+          0.00025,
+          0.03
+        ],
+        "min_m": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {}
+    },
+    "interfaces": [
+      {
+        "between": [
+          "heater",
+          "spreader"
+        ],
+        "contact": {
+          "R_m2K_per_W": 0.0001,
+          "k_W_per_mK": null,
+          "thickness_m": null
+        }
+      }
+    ],
+    "materials": {
+      "heater_ortho": {
+        "axes": "global",
+        "cp_J_per_kgK": 705.0,
+        "k_W_per_mK": [
+          150.0,
+          100.0,
+          15.0
+        ],
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2330.0
+      },
+      "spreader_al": {
+        "axes": "global",
+        "cp_J_per_kgK": 896.0,
+        "k_W_per_mK": 167.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2700.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.00025,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "orthotropic_wall_stl",
+    "physics": {
+      "ambient": null,
+      "flow": null,
+      "gravity_m_per_s2": null,
+      "radiation": null
+    },
+    "recipe": "cht-steady",
+    "regions": {
+      "heater": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [
+          {
+            "power_W": 0.003125
+          }
+        ],
+        "material": "heater_ortho",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/heater.stl",
+        "type": "solid"
+      },
+      "spreader": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "heat_sources": [],
+        "material": "spreader_al",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/spreader.stl",
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-08,
+        "stop_when_settled": null
+      },
+      "iterations": 2000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "76fdd64c86320f2fea82462a172ca17b2deef73d5f999410c2788e6cbb72c977",
+  "foamtools_version": "0.2.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "inputs": {
+    "geometry/heater.stl": "93e9edb18bbbc3aed4576c74d3160d6ba28ca11f00a15e75dadb1003b668d014",
+    "geometry/spreader.stl": "64d50dab9397bf9918f5cca0d5bd352d318f179675421266b4962ddbc66bf693"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.15.0"
+  }
+}

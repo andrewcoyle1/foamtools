@@ -1,0 +1,82 @@
+# radiating_gap with each wall cut in two: an isotropic outer half (fixed temperature)
+# and an orthotropic inner half facing the radiating air, k along x unchanged.
+# Every number here must match analytic.py (Params from radiating_gap); a test checks it.
+foamtools: 1
+recipe: cht-steady
+name: orthotropic_radiating_gap
+description: >
+  1D: wall A (outer face 400 K), a 10 mm still air gap, wall B (outer face 300 K), as
+  radiating_gap; each wall's gap-side half is orthotropic (k 1 along x, the heat's
+  direction; 40/0.25 and 0.1/25 along y/z). Gap faces exchange grey diffuse radiation
+  (emissivities 0.8 and 0.6) through air that conducts but doesn't absorb.
+
+materials:
+  wall_mat: { phase: solid, k_W_per_mK: 1.0, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  wall_a_inner: { phase: solid, k_W_per_mK: [1.0, 40.0, 0.25], rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  wall_b_inner: { phase: solid, k_W_per_mK: [1.0, 0.1, 25.0], rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  # air: from the foamtools material library (mu 2.0e-5, Pr 0.71, cp 1007)
+
+geometry: { mode: blocks }
+
+regions:
+  wall_a_out:
+    type: solid
+    material: wall_mat
+    box_m: [[0.0, 0.0, 0.0], [0.0025, 0.01, 0.01]]
+    cells: [5, 1, 1]
+  wall_a:
+    type: solid
+    material: wall_a_inner
+    box_m: [[0.0025, 0.0, 0.0], [0.005, 0.01, 0.01]]
+    cells: [5, 1, 1]
+    emissivity: 0.8
+  gap:
+    type: fluid
+    material: air
+    box_m: [[0.005, 0.0, 0.0], [0.015, 0.01, 0.01]]
+    cells: [40, 1, 1]
+  wall_b:
+    type: solid
+    material: wall_b_inner
+    box_m: [[0.015, 0.0, 0.0], [0.0175, 0.01, 0.01]]
+    cells: [5, 1, 1]
+    emissivity: 0.6
+  wall_b_out:
+    type: solid
+    material: wall_mat
+    box_m: [[0.0175, 0.0, 0.0], [0.020, 0.01, 0.01]]
+    cells: [5, 1, 1]
+
+boundaries:
+  hot:
+    where: { region: wall_a_out, face: x- }
+    condition: { type: fixed_temperature, T_K: 400.0 }
+  cold:
+    where: { region: wall_b_out, face: x+ }
+    condition: { type: fixed_temperature, T_K: 300.0 }
+  sides_a_out:
+    where: { region: wall_a_out, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_a:
+    where: { region: wall_a, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_gap:
+    where: { region: gap, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_b:
+    where: { region: wall_b, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+  sides_b_out:
+    where: { region: wall_b_out, face: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: fvDOM }
+
+run:
+  iterations: 4000
+  write_interval: 500
+  convergence: { residual: 1.0e-8, energy_balance_rel: 0.001 }

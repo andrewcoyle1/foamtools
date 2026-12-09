@@ -52,8 +52,8 @@ MESH_STL_MULTI = r"""runApplication blockMesh || exit 1
 {features}runApplication snappyHexMesh -overwrite || exit 1
 runApplication -s unsplit checkMesh -constant
 grep -q "Mesh OK" log.checkMesh.unsplit || {{ echo "checkMesh failed: unsplit mesh"; exit 1; }}
-restore0Dir
-runApplication splitMeshRegions -cellZones -overwrite || exit 1
+{zones}restore0Dir
+runApplication splitMeshRegions -cellZones{use_zones} -overwrite || exit 1
 mesh_ok() {{
     grep -q "Mesh OK" "$1" && return 0
     grep -q "Failed 1 mesh checks" "$1" || return 1
@@ -63,6 +63,23 @@ mesh_ok() {{
     echo "$1: interface skewness $s (above 4, within snappyHexMesh's 20): accepted"
 }}
 {checks}"""
+
+# Face groups (0.16.0): a faceZone per group (topoSet), split with -useFaceZones so each
+# zone's faces get their own interface patches, <zone>_<a>_to_<b>. snappyHexMesh's own
+# faceZones (one per region pair, from locationsInMesh) go first: with -useFaceZones
+# they would rename every interface <a>_to_<b>_<a>_to_<b> (tried in v2412). Faces in no
+# zone keep the usual <a>_to_<b>.
+FACE_ZONES = """rm -f constant/polyMesh/faceZones
+runApplication -s faceGroups topoSet -dict system/topoSetDict.faceGroups || exit 1
+"""
+
+# Surface heat sources (0.17.0): once split, the cells beside each sourced face group
+# become a cellZone (system/<region>/topoSetDict), which its fvOptions entry heats. A
+# zone with no cells would drop the power without a word: stop instead.
+FACE_SOURCE = """runApplication -s {region} topoSet -region {region} || exit 1
+if grep -q "cellZoneSet .* now size 0$" log.topoSet.{region}; then
+    echo "topoSet: a surface heat source of {region} found no cells beside its faces"; exit 1
+fi"""
 
 CHECK_REGION_STL = """runApplication -s {region} checkMesh -region {region}
 mesh_ok log.checkMesh.{region} || {{ echo "checkMesh failed: {region}"; exit 1; }}"""
@@ -83,6 +100,11 @@ CHECK_SEALED = r"""patch_faces() {{
 SEALED_TOUCHES_NONE = (
     'n=$(patch_faces {region} {patch}); [ "$n" -eq 0 ] || {{ echo "regions.{region} is '
     'sealed but touches open boundary {patch} ($n faces)"; exit 1; }}'
+)
+ORTHO_TOUCHES_NONE = (
+    'n=$(patch_faces {region} {patch}); [ "$n" -eq 0 ] || {{ echo "regions.{region} is '
+    "orthotropic but touches {patch} ({kind}, $n faces): its heat flow there would be "
+    'misreported (wallHeatFlux rates solids isotropically)"; exit 1; }}'
 )
 OUTSIDE_TOUCHES_SOME = (
     'n=0; for p in {patches}; do n=$((n + $(patch_faces {region} "$p"))); done\n'

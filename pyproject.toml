@@ -10,6 +10,8 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "foamlib>=1.0",
+    "matplotlib>=3.8",  # foamtools plot: cut plots as PNGs
+    "numpy",  # geometry: inside tests, draft configs (foamlib needs it too)
     "prompt_toolkit>=3.0.36",  # the interactive prompt (foamtools with no command)
     "pydantic>=2.5",
     "pyyaml>=6.0",

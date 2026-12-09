@@ -1,0 +1,18 @@
+# Wall heat-flux
+# Time          	patch           	min             	max             	integral        
+500             	wall_a_back_wall_a_to_wall_a_out	7.53323846e+02	7.53323846e+02	4.70827404e-05
+500             	wall_a_gap_face_wall_a_to_gap	-7.53323846e+02	-7.53323846e+02	-4.70827404e-05
+1000            	wall_a_back_wall_a_to_wall_a_out	7.34439057e+02	7.34439057e+02	4.59024410e-05
+1000            	wall_a_gap_face_wall_a_to_gap	-7.34439057e+02	-7.34439057e+02	-4.59024410e-05
+1500            	wall_a_back_wall_a_to_wall_a_out	7.33786304e+02	7.33786304e+02	4.58616440e-05
+1500            	wall_a_gap_face_wall_a_to_gap	-7.33786304e+02	-7.33786304e+02	-4.58616440e-05
+2000            	wall_a_back_wall_a_to_wall_a_out	7.33763740e+02	7.33763740e+02	4.58602337e-05
+2000            	wall_a_gap_face_wall_a_to_gap	-7.33763740e+02	-7.33763740e+02	-4.58602337e-05
+2500            	wall_a_back_wall_a_to_wall_a_out	7.33762960e+02	7.33762960e+02	4.58601850e-05
+2500            	wall_a_gap_face_wall_a_to_gap	-7.33762960e+02	-7.33762960e+02	-4.58601850e-05
+3000            	wall_a_back_wall_a_to_wall_a_out	7.33762943e+02	7.33762943e+02	4.58601840e-05
+3000            	wall_a_gap_face_wall_a_to_gap	-7.33762943e+02	-7.33762943e+02	-4.58601839e-05
+3500            	wall_a_back_wall_a_to_wall_a_out	7.33762943e+02	7.33762943e+02	4.58601840e-05
+3500            	wall_a_gap_face_wall_a_to_gap	-7.33762943e+02	-7.33762943e+02	-4.58601839e-05
+4000            	wall_a_back_wall_a_to_wall_a_out	7.33762943e+02	7.33762943e+02	4.58601840e-05
+4000            	wall_a_gap_face_wall_a_to_gap	-7.33762943e+02	-7.33762943e+02	-4.58601839e-05

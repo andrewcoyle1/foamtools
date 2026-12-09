@@ -9,6 +9,9 @@ few kilobytes per case. Files read as steady means (``mean_files``: flows throug
 faces) also keep every row of their last write interval, so their means over it and
 over its first half come out as from the full run.
 
+Cut plots (``postProcessing/plots_<region>/<time>/*.vtk``, cht-steady 0.19.0) are kept
+as they are, the last time only: a few kilobytes on a small case.
+
 Transient runs (``window`` given) keep the row at or before the window's start and
 replace the rows inside the window by at most about MAX_WINDOW_TIMES rows, each the
 time-step-weighted mean of the rows it replaces, written at the last of their times.
@@ -77,7 +80,25 @@ def trim_case(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("\n".join(kept) + "\n", encoding="utf-8", newline="\n")  # LF on Windows
         written.append(target)
+    for folder in sorted((case / "postProcessing").glob("plots_*"), key=lambda p: p.name):
+        times = [t for t in folder.iterdir() if t.is_dir() and _is_number(t.name)]
+        if not times:
+            continue
+        last = max(times, key=lambda t: float(t.name))
+        for vtk in sorted(last.glob("*.vtk"), key=lambda p: p.name):
+            target = out / vtk.relative_to(case)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(vtk, target)
+            written.append(target)
     return written
+
+
+def _is_number(name: str) -> bool:
+    try:
+        float(name)
+    except ValueError:
+        return False
+    return True
 
 
 def _window_rows(data: list[str], window: tuple[float, float]) -> list[str]:

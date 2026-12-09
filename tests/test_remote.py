@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import sys
 import tarfile
 import time
@@ -206,6 +207,80 @@ def test_an_archive_without_the_case_leaves_the_local_case_alone(monkeypatch, tm
     with tarfile.open(fileobj=buf, mode="w:gz"):
         pass
     assert "held no case_1/" in _pull_receiving(monkeypatch, tmp_path, buf.getvalue())
+
+
+def _case_archive() -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        data = b"new results\n"
+        info = tarfile.TarInfo("case_1/out.dat")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _pull_with_renames(monkeypatch, tmp_path, refuse):
+    """Pull case_1 over a local one while ``refuse(src, dst)`` says which renames
+    Windows refuses (a sync client or a scan holding a file)."""
+    pc = tmp_path / "pc"
+    seen_inside = []
+
+    def helper(host, args, stdout=None, **kw):
+        seen_inside.extend(p.name for p in pc.iterdir())  # mid-pull: what's in pc/
+        stdout.write(_case_archive())
+        return 0
+
+    real = Path.rename
+
+    def rename(self, target):
+        if refuse(Path(self), Path(target)):
+            raise PermissionError(13, "Access is denied", str(self))
+        return real(self, target)
+
+    monkeypatch.setattr(remote, "call", helper)
+    monkeypatch.setattr(remote, "MOVE_WAIT", 0)
+    monkeypatch.setattr(Path, "rename", rename)
+    local = pc / "case_1"
+    local.mkdir(parents=True)
+    (local / "mine").write_text("keep me")
+    return local, seen_inside
+
+
+def test_a_rename_refused_for_a_moment_is_tried_again(monkeypatch, tmp_path):
+    refused = []
+
+    def refuse(src, dst):
+        if dst.name == "case_1" and len(refused) < 3:
+            refused.append(src)
+            return True
+        return False
+
+    local, seen = _pull_with_renames(monkeypatch, tmp_path, refuse)
+    remote.pull(TWO_WAYS, local)
+    assert len(refused) == 3
+    assert (local / "out.dat").read_text() == "new results\n"
+    assert (local.parent / "case_1.previous" / "mine").read_text() == "keep me"
+    # unpacked outside the case's folder (the temp folder, same volume): a sync client
+    # watching pc/ never sees the files until they are in place
+    assert seen == ["case_1"]
+
+
+def test_a_download_that_cannot_be_moved_into_place_is_kept(monkeypatch, tmp_path):
+    """9 Dec 2026: OneDrive held the unpacked files, the rename was refused, and the
+    clean-up then deleted the 5.9 GB download. Now it stays, and the local case is put
+    back as it was."""
+
+    def refuse(src, dst):
+        return dst.name == "case_1" and src.name == "case_1" and src.parent.name != "pc"
+
+    local, _ = _pull_with_renames(monkeypatch, tmp_path, refuse)
+    with pytest.raises(RecipeError, match="could not move it into") as err:
+        remote.pull(TWO_WAYS, local)
+    assert (local / "mine").read_text() == "keep me"
+    assert not (local.parent / "case_1.previous").exists()
+    kept = Path(str(err.value).split("The download is kept in ")[1].split(": move it")[0])
+    assert (kept / "out.dat").read_text() == "new results\n"
+    shutil.rmtree(kept.parent)
 
 
 @pytest.fixture
@@ -483,3 +558,49 @@ def test_the_helper_run_by_a_relative_path(fake_host, tmp_path):
     run_env = {**os.environ, "FOAM_CASES": str(cases), "FOAM_ENV": str(env)}
     subprocess.run([BASH, "foam-remote.sh", "run", "case_1"], cwd=work, env=run_env, check=True)
     assert "ran" in _wait_for(case / "log.remote", "ran")
+
+
+def test_a_folder_held_for_a_moment_is_removed_once_let_go(tmp_path, monkeypatch):
+    """build --overwrite in a OneDrive folder: Windows refuses (WinError 5) while the
+    sync client holds the old case's files; removal waits and tries again."""
+    from foamtools.recipes import base
+
+    case = tmp_path / "case"
+    (case / "0.orig" / "air").mkdir(parents=True)
+    real = shutil.rmtree
+    refusals = []
+
+    def held(path, *a, **kw):
+        if len(refusals) < 2:
+            refusals.append(path)
+            raise PermissionError(5, "Access is denied", str(path))
+        real(path, *a, **kw)
+
+    monkeypatch.setattr(base.shutil, "rmtree", held)
+    monkeypatch.setattr(base, "REMOVE_WAIT", 0)
+    base.remove_tree(case)
+    assert len(refusals) == 2 and not case.exists()
+    base.remove_tree(case)  # already gone: nothing to do
+    monkeypatch.setattr(base, "REMOVE_TRIES", 2)
+    refusals.clear()
+    (case / "x").mkdir(parents=True)
+    with pytest.raises(PermissionError):
+        base.remove_tree(case)  # held for longer than it waits: the error is shown
+
+
+def test_a_read_only_folder_is_removed(tmp_path):
+    """OneDrive marked an emptied case folder read-only, which Windows won't delete:
+    remove_tree clears the mark (files and folders alike)."""
+    import os
+    import stat
+
+    from foamtools.recipes import base
+
+    case = tmp_path / "case"
+    air = case / "0.orig" / "air"
+    air.mkdir(parents=True)
+    (air / "T").write_text("x")
+    os.chmod(air / "T", stat.S_IREAD)
+    os.chmod(air, stat.S_IREAD | stat.S_IEXEC)
+    base.remove_tree(case)
+    assert not case.exists()

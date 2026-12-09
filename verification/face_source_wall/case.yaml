@@ -1,0 +1,49 @@
+foamtools: 1
+recipe: cht-steady
+name: face_source_wall
+description: >
+  A surface heat source on a face group (a named solid in an STL): two conducting
+  walls in stl mode (1D, 0.05 mm square), wall_a (k 1, outer face 310 K) and wall_b
+  (k 10, outer face 300 K); 3000 W/m2 generated on wall_a's face against wall_b (its
+  face group heater). Exact solution in analytic.py.
+
+materials:
+  low_k:  { phase: solid, k_W_per_mK: 1.0, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  high_k: { phase: solid, k_W_per_mK: 10.0, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [0.0, 0.0, 0.0]
+    max_m: [0.02, 0.00005, 0.00005]
+
+regions:
+  wall_a:
+    type: solid
+    material: low_k
+    stl: geometry/wall_a.stl        # named solids: heater (its face on wall_b), rest
+    faces:
+      heater: { power_W: 7.5e-6, goal: heater }   # 3000 W/m2 on 0.05 mm x 0.05 mm; its T, Q
+  wall_b:
+    type: solid
+    material: high_k
+    stl: geometry/wall_b.stl
+
+boundaries:
+  hot:
+    where: { domain: x- }
+    condition: { type: fixed_temperature, T_K: 310.0 }
+  cold:
+    where: { domain: x+ }
+    condition: { type: fixed_temperature, T_K: 300.0 }
+  sides:
+    where: { domain: [y-, y+, z-, z+] }
+    condition: { type: empty }
+
+mesh:
+  background_cell_size_m: 0.00005
+
+run:
+  iterations: 4000
+  write_interval: 500
+  convergence: { residual: 1.0e-9, energy_balance_rel: 0.001 }

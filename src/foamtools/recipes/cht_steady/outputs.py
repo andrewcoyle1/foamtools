@@ -9,9 +9,12 @@ from foamtools.recipes.base import Output
 from foamtools.recipes.cht_steady import radiation
 from foamtools.recipes.cht_steady.topology import (
     boundary_region,
+    interface_pieces,
     open_boundaries,
+    orthotropic_regions,
     patch_outputs,
     split_boundaries,
+    surface_goals,
 )
 
 T_STD = 298.15  # K: OpenFOAM's Tstd, where hConst's sensible enthalpy is zero
@@ -38,11 +41,18 @@ def outputs(cfg: CaseConfig) -> list[Output]:
                        region=name, rate=True)
             )  # fmt: skip
     patches = patch_outputs(cfg)
+
+    def pieces(region: str, patch: str) -> tuple[str, ...]:
+        """An interface's face-group patches (0.16.0), which its outputs include."""
+        nbr = patch[len(region) + 4 :] if patch.startswith(f"{region}_to_") else None
+        return tuple(interface_pieces(cfg, region, nbr)) if nbr in cfg.regions else ()
+
     for name, patch, region, optional in patches:
         outs.append(
             Output(f"T_{name}", "temperature", "K", f"T_{name}",
                    f"**/T_{name}/**/surfaceFieldValue.dat", "areaAverage(T)",
-                   region=region, patch=patch, optional=optional)
+                   region=region, patch=patch, optional=optional,
+                   pieces=pieces(region, patch))
         )  # fmt: skip
     # Heat flow through each wall patch, positive INTO the region (wallHeatFlux's
     # sign, confirmed on composite_wall). One function object per region. A patch
@@ -53,14 +63,65 @@ def outputs(cfg: CaseConfig) -> list[Output]:
     # carries.
     opened = set(open_boundaries(cfg))
     split = split_boundaries(cfg)
+    ortho = set(orthotropic_regions(cfg))
     for name, patch, region, optional in patches:
         qname = f"Q_cond_{name}" if name in opened and name not in split else f"Q_{name}"
+        nbr = patch[len(region) + 4 :] if patch.startswith(f"{region}_to_") else None
+        if region in ortho and nbr in cfg.regions:
+            # 0.15.0: wallHeatFlux rates a solid with |k| (thermo.alpha()), wrong for an
+            # orthotropic one: its interface heat is read from the neighbour's side.
+            outs.append(
+                Output(qname, "heat_flow", "W", f"Q_{nbr}",
+                       f"**/Q_{nbr}/**/wallHeatFlux.dat", "integral",
+                       region=nbr, patch=f"{nbr}_to_{region}", optional=optional,
+                       missing_value=0.0 if optional else None, scale=-1.0,
+                       pieces=pieces(nbr, f"{nbr}_to_{region}"))
+            )  # fmt: skip
+            continue
         outs.append(
             Output(qname, "heat_flow", "W", f"Q_{region}",
                    f"**/Q_{region}/**/wallHeatFlux.dat", "integral",
                    region=region, patch=patch, optional=optional,
-                   missing_value=0.0 if optional else None)
+                   missing_value=0.0 if optional else None, pieces=pieces(region, patch))
         )  # fmt: skip
+    # 0.18.0: surface goals (Flow Simulation's goals on faces): area mean and maximum T
+    # over the patches of a solid's groups with that goal, on the solid's side, one per
+    # group and neighbour (<zone>_<solid>_to_<nbr>, most of them absent), and the heat
+    # through them into the solid. Optional (a group may have no mesh faces); not
+    # watched by the settle watcher (the region's T and its interfaces' Q cover them).
+    # On an orthotropic solid wallHeatFlux rates it with |k|, so its Q is read from each
+    # neighbour's side, as its interface Q (Q_<goal>_from_<nbr>, summed; 0.15.0).
+    for goal, region, sides in surface_goals(cfg):
+        first, rest = sides[0], tuple(sides[1:])
+        outs += [
+            Output(f"T_mean_{goal}", "temperature", "K", f"T_{goal}",
+                   f"**/T_{goal}/**/surfaceFieldValue.dat", "areaAverage(T)",
+                   region=region, patch=first, optional=True, pieces=rest),
+            Output(f"T_max_{goal}", "temperature", "K", f"Tmax_{goal}",
+                   f"**/Tmax_{goal}/**/surfaceFieldValue.dat", "max(T)",
+                   region=region, patch=first, optional=True, pieces=rest),
+        ]  # fmt: skip
+        if region in ortho:
+            parts = []
+            for n in cfg.regions:
+                theirs = [s[: -len(f"{region}_to_{n}")] + f"{n}_to_{region}"
+                          for s in sides if s.endswith(f"_{region}_to_{n}")]  # fmt: skip
+                if n == region or n in ortho or not theirs:
+                    continue  # two orthotropic solids never touch (checked)
+                parts.append(f"Q_{goal}_from_{n}")
+                outs.append(
+                    Output(parts[-1], "heat_flow", "W", f"Q_{n}",
+                           f"**/Q_{n}/**/wallHeatFlux.dat", "integral", region=n,
+                           patch=theirs[0], pieces=tuple(theirs[1:]), optional=True,
+                           missing_value=0.0, scale=-1.0)
+                )  # fmt: skip
+            outs.append(Output(f"Q_{goal}", "heat_flow", "W", "", "", "", parts=tuple(parts)))
+        else:
+            outs.append(
+                Output(f"Q_{goal}", "heat_flow", "W", f"Q_{region}",
+                       f"**/Q_{region}/**/wallHeatFlux.dat", "integral",
+                       region=region, patch=first, optional=True, pieces=rest)
+            )  # fmt: skip
     # stl mode: each region's meshed volume, from its checkMesh log, so a part that
     # lost volume in meshing (rounded edges, a thin fin dropped) shows.
     if not cfg.blocks:
@@ -155,14 +216,18 @@ def function_object(o: Output, every_step: bool = False) -> dict[str, Any]:
             "writeInterval": 1,
             "log": False,
         }
-    if o.function_object.startswith("T_"):
+    if o.function_object.startswith(("T_", "Tmax_")):
         return {
             "type": "surfaceFieldValue",
             "libs": ["fieldFunctionObjects"],
             "region": o.region,
             "regionType": "patch",
             "name": o.patch,
-            "operation": "areaAverage",
+            # 0.16.0: with face groups, over the interface's pieces too (v2412
+            # surfaceFieldValue `names`, as tutorial reactingParcelFoam/verticalChannel)
+            **({"names": [o.patch, *o.pieces]} if o.pieces else {}),
+            # 0.18.0: a face group's maximum (operations as v2412 surfaceFieldValue.H)
+            "operation": "max" if o.function_object.startswith("Tmax_") else "areaAverage",
             "fields": ["T"],
             "writeFields": False,
             "writeControl": "timeStep",
@@ -227,7 +292,9 @@ def settle_spec(cfg: CaseConfig, outs: list[Output]) -> str:
     ``mean`` series (open-face flows, ``steady_mean``: they swing with a plume, 0.9 W
     from one iteration to the next on that run) settle when the means of the window's
     two halves differ by less than the limit; verify's drift for them is half that
-    difference.
+    difference. From 0.14.1 also the heat conducted through an open face (wallHeatFlux):
+    judged on its range, it swung 0.07 W per window under an enclosure's plume while
+    every temperature held to 0.002 K, so that run never stopped before endTime.
 
     Done outside OpenFOAM because OpenFOAM's own runTimeControl ``average`` condition
     re-stores each value's window every iteration: on air_gap it took an iteration
@@ -236,6 +303,7 @@ def settle_spec(cfg: CaseConfig, outs: list[Output]) -> str:
     """
     settled = cfg.run.convergence.stop_when_settled
     assert settled is not None
+    opened = set(open_boundaries(cfg))
     lines = [
         "# Written by foamtools. foam-remote.sh stops the run (stopAt writeNow) once",
         "# every series below has varied by less than its limit over the last `window`",
@@ -257,6 +325,8 @@ def settle_spec(cfg: CaseConfig, outs: list[Output]) -> str:
             line = f"{folder}/surfaceFieldValue.dat - 2 {settled.Q_W:g}"
         elif o.quantity == "heat_flow":  # Time patch min max integral
             line = f"{folder}/wallHeatFlux.dat {o.patch} 5 {settled.Q_W:g}"
+            if o.patch in opened:  # conducted through an open face: swings with the plume
+                line += " mean"
         else:
             region_wide = o.function_object.startswith(("T_max_", "T_mean_"))
             kind = "volFieldValue" if region_wide else "surfaceFieldValue"  # not "T_m": mounting

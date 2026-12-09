@@ -148,6 +148,19 @@ class RegionMesh(Strict):
         return self
 
 
+class FaceGroup(Strict):
+    """Settings for one named face group of a solid's STL (an ASCII STL's ``solid
+    <name>`` section; 0.16.0): what differs on those faces from the region's own."""
+
+    emissivity: Fraction01 | None = None
+    # a surface heat source (0.17.0): W generated at these faces, put into the solid's
+    # cells beside them (a heater film, a lumped part's footprint)
+    power_W: PositiveFloat | None = None
+    # a surface goal (0.18.0, Flow Simulation's goals on faces): reports T_mean_<goal>,
+    # T_max_<goal> and Q_<goal> over every group of this solid with that goal
+    goal: Identifier | None = None
+
+
 class Region(Strict):
     type: Literal["solid", "fluid"]
     material: Identifier
@@ -161,6 +174,9 @@ class Region(Strict):
     # stl mode, fluids: enclosed by STL bodies (an enclosure's internal air), so it
     # touches no open boundary. None, not False, by default (verify ignores unset keys).
     sealed: bool | None = None
+    # stl mode, solids with an STL: settings per face group (a named solid in the STL),
+    # e.g. one face's emissivity; the region's own settings apply to its other faces.
+    faces: dict[Identifier, FaceGroup] | None = None
 
     @model_validator(mode="after")
     def _box_ordered(self) -> Region:
@@ -172,7 +188,13 @@ class Region(Strict):
 
     @property
     def power_W(self) -> float:
+        """Volume sources only (the region's fvOptions); see face_power_W."""
         return sum(s.power_W for s in self.heat_sources)
+
+    @property
+    def face_power_W(self) -> float:
+        """Surface sources on the region's face groups (0.17.0)."""
+        return sum(g.power_W or 0.0 for g in (self.faces or {}).values())
 
 
 # -- interfaces -------------------------------------------------------------------------
@@ -510,7 +532,7 @@ class CaseConfig(Strict):
 
     @property
     def total_power_W(self) -> float:
-        return sum(r.power_W for r in self.regions.values())
+        return sum(r.power_W + r.face_power_W for r in self.regions.values())
 
     def solids(self) -> list[str]:
         return [n for n, r in self.regions.items() if r.type == "solid"]
@@ -646,6 +668,39 @@ class CaseConfig(Strict):
                 errors.append(f"regions.{name}.heat_sources: only solids can have sources")
             if r.type == "fluid" and r.emissivity is not None:
                 errors.append(f"regions.{name}.emissivity: only solid surfaces have one")
+            if r.faces is not None and (r.type != "solid" or self.blocks or r.stl is None):
+                errors.append(
+                    f"regions.{name}.faces: face groups are named solids in a solid's STL "
+                    "(stl mode)"
+                )
+        zones: dict[str, str] = {}
+        for name, r in self.regions.items():
+            for group in r.faces or {}:
+                zone = f"{name}_{group}"
+                if zone in zones:
+                    errors.append(
+                        f"regions.{name}.faces.{group}: its patches would be named like "
+                        f"{zones[zone]}'s ({zone}_...); rename one group"
+                    )
+                zones[zone] = f"regions.{name}.faces.{group}"
+        # 0.18.0: a goal's outputs are T_mean_/T_max_/Q_<goal>, beside the regions'
+        # (T_mean_<region>) and the boundaries' and interfaces' (T_<patch>, Q_<patch>)
+        goals: dict[str, str] = {}
+        for name, r in self.regions.items():
+            for group, g in (r.faces or {}).items():
+                if g.goal is None:
+                    continue
+                where = f"regions.{name}.faces.{group}.goal"
+                if goals.setdefault(g.goal, name) != name:
+                    errors.append(
+                        f"{where}: the goal {g.goal} is on {goals[g.goal]}'s faces too; a "
+                        "surface goal's faces are on one solid"
+                    )
+                elif g.goal in self.regions or g.goal in self.boundaries or "_to_" in g.goal:
+                    errors.append(
+                        f"{where}: its outputs would be named like a region's, a boundary's "
+                        f"or an interface's ({g.goal}); rename the goal"
+                    )
 
     def _check_interfaces(self, errors: list[str]) -> dict[tuple[str, str], str]:
         neighbours: dict[tuple[str, str], str] = {}

@@ -74,6 +74,15 @@ SOLID_THERMO_TYPE: dict[str, Any] = {
     "energy": "sensibleEnthalpy",
 }
 
+# Orthotropic solids (0.15.0): conductivity along the global x, y, z axes. No v2412
+# tutorial has an anisotropic solid; the entry is read by the solver's
+# coordinateSystem::New (checked by running orthotropic_wall_stl).
+GLOBAL_AXES: dict[str, Any] = {
+    "type": "cartesian",
+    "origin": [0.0, 0.0, 0.0],
+    "rotation": {"type": "none"},
+}
+
 # Coupled solid-solid wall (cpuCabinet v_CPU_to_v_fins, without useImplicit;
 # multiRegionHeater adds thicknessLayers/kappaLayers on both sides).
 COUPLED_WALL_TYPE = "compressible::turbulentTemperatureRadCoupledMixed"

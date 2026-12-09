@@ -1,0 +1,15 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Q_<patch> outputs are positive INTO their region. Interface outputs cover the
+# face-group patches of that interface (cht-steady 0.16.0): here all of it.
+T_interface_A: T_wall_a_to_wall_b
+T_interface_B: T_wall_b_to_wall_a
+T_mean_A: T_mean_wall_a
+T_mean_B: T_mean_wall_b
+Q_in: Q_hot
+Q_out: -Q_cold
+# generated = what leaves through both ends
+Q_source: -(Q_hot + Q_cold)
+# the heater's surface goal (cht-steady 0.18.0); Q into wall_a, so negated
+T_heater_mean: T_mean_heater
+T_heater_max: T_max_heater
+Q_heater: -Q_heater

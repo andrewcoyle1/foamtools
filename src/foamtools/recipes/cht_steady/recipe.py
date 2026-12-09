@@ -21,7 +21,7 @@ from typing import Any
 
 from foamlib import DimensionSet
 
-from foamtools.config.schema import SolidMaterial, SurfaceFaces
+from foamtools.config.schema import SurfaceFaces
 from foamtools.recipes.base import Output, Recipe, RecipeError, register
 from foamtools.recipes.cht_steady import radiation, stl_mesh, template
 from foamtools.recipes.cht_steady.blocks import block_mesh_dict
@@ -35,12 +35,15 @@ from foamtools.recipes.cht_steady.fields import (
 from foamtools.recipes.cht_steady.io import write, write_script
 from foamtools.recipes.cht_steady.outputs import function_object, settle_spec
 from foamtools.recipes.cht_steady.outputs import outputs as case_outputs
+from foamtools.recipes.cht_steady.plots import plot_functions
 from foamtools.recipes.cht_steady.schema import ChtSteadyConfig
 from foamtools.recipes.cht_steady.scripts import (
     ALLCLEAN,
     ALLRUN,
     CHECK_REGION_STL,
     CHECK_SEALED,
+    FACE_SOURCE,
+    FACE_ZONES,
     HYDROSTATIC_START,
     MAP_FIELDS,
     MESH_MULTI,
@@ -48,6 +51,7 @@ from foamtools.recipes.cht_steady.scripts import (
     MESH_STL_MULTI,
     MESH_STL_SINGLE,
     OPEN_PRESSURE,
+    ORTHO_TOUCHES_NONE,
     OUTSIDE_TOUCHES_SOME,
     RESET_STOP,
     SEALED_TOUCHES_NONE,
@@ -56,6 +60,8 @@ from foamtools.recipes.cht_steady.scripts import (
     START_FROM,
 )
 from foamtools.recipes.cht_steady.topology import (
+    face_sources,
+    face_zones,
     initial_temperature,
     neighbours,
     open_boundaries,
@@ -67,7 +73,7 @@ from foamtools.recipes.cht_steady.topology import (
 @register
 class ChtSteady(Recipe):
     name = "cht-steady"
-    version = "0.14.0"
+    version = "0.20.0"
     solver = "chtMultiRegionSimpleFoam"
     transient_solver = "chtMultiRegionFoam"  # run.transient
     base_tutorial = "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet"
@@ -113,12 +119,12 @@ class ChtSteady(Recipe):
                     f"boundaries.{bname}.where: open boundaries go on domain faces, "
                     "not on STL surfaces"
                 )
-        for name, mat in cfg.materials.items():
-            if isinstance(mat, SolidMaterial) and mat.orthotropic:
-                problems.append(
-                    f"materials.{name}: orthotropic conductivity isn't supported yet "
-                    "(no v2512 tutorial to derive it from)"
-                )
+        problems += _orthotropic_problems(cfg)
+        if face_zones(cfg) and len(cfg.regions) < 2:
+            problems.append(
+                "regions: face groups (regions.<solid>.faces) set the faces between two "
+                "regions; this case has one"
+            )
         if cfg.run.transient is not None and cfg.fluids():
             problems.append(
                 "run.transient: transient runs support solid regions only for now; with "
@@ -264,19 +270,31 @@ class ChtSteady(Recipe):
                     solution = template.solid_fv_solution(residual)
                 write(system / "fvSchemes", schemes)
                 write(system / "fvSolution", solution)
+            options: dict[str, Any] = {}
             if region.heat_sources:
-                write(
-                    case_dir / "system" / name / "fvOptions",
-                    {
-                        f"{name}_heat": {
-                            "type": "scalarSemiImplicitSource",
-                            "active": True,
-                            "selectionMode": "all",
-                            "volumeMode": "absolute",
-                            "sources": {"h": [region.power_W, 0]},
-                        }
-                    },
-                )
+                options[f"{name}_heat"] = {
+                    "type": "scalarSemiImplicitSource",
+                    "active": True,
+                    "selectionMode": "all",
+                    "volumeMode": "absolute",
+                    "sources": {"h": [region.power_W, 0]},
+                }
+            # surface sources (0.17.0): on the cells beside a face group, as tutorial
+            # cpuCabinet's system/v_CPU/fvOptions puts a source on a cellZone
+            for zone, _, power in (s for s in face_sources(cfg) if s[1] == name):
+                options[f"{zone}_heat"] = {
+                    "type": "scalarSemiImplicitSource",
+                    "active": True,
+                    "selectionMode": "cellZone",
+                    "cellZone": f"{zone}_source",
+                    "volumeMode": "absolute",
+                    "sources": {"h": [power, 0]},
+                }
+            if options:
+                write(case_dir / "system" / name / "fvOptions", options)
+            sets = stl_mesh.source_set_dict(cfg, name) if not cfg.blocks else None
+            if sets is not None:
+                write(case_dir / "system" / name / "topoSetDict", sets)
             write_fields(cfg, case_dir, name, nbrs, T0)
 
         features = ""
@@ -291,7 +309,17 @@ class ChtSteady(Recipe):
         elif not cfg.blocks:
             checks = "\n".join(CHECK_REGION_STL.format(region=r) for r in regions)
             checks += self._sealed_checks(cfg)
-            mesh = MESH_STL_MULTI.format(checks=checks, features=features)
+            zones = stl_mesh.face_zone_dict(cfg)
+            if zones is not None:
+                write(case_dir / "system" / "topoSetDict.faceGroups", zones)
+            mesh = MESH_STL_MULTI.format(
+                checks=checks,
+                features=features,
+                zones=FACE_ZONES if zones is not None else "",
+                use_zones=" -useFaceZones" if zones is not None else "",
+            )
+            sourced = sorted({r for _, r, _ in face_sources(cfg)}, key=regions.index)
+            mesh += "".join(f"\n{FACE_SOURCE.format(region=r)}" for r in sourced)
         else:
             mesh = MESH_SINGLE.format(region=single) if single else MESH_MULTI
         start = ""
@@ -324,20 +352,33 @@ class ChtSteady(Recipe):
         )
         write_script(case_dir / "Allrun", allrun)
         write_script(case_dir / "Allclean", ALLCLEAN)
+        # 0.20.0: ParaView's OpenFOAM reader opens a case by an empty <name>.foam in it
+        # (foamtools paraview <case> opens it; Allclean keeps it)
+        (case_dir / f"{case_dir.name}.foam").write_bytes(b"")
 
     @staticmethod
     def _sealed_checks(cfg: ChtSteadyConfig) -> str:
         """Allrun lines checking, once meshed, that sealed fluids touch no open face
         and the outside fluid does (empty without a sealed fluid and an open face)."""
+        lines = []
         opened = open_boundaries(cfg)
         shut = [f for f in cfg.fluids() if cfg.regions[f].sealed]
-        if not opened or not shut:
-            return ""
-        lines = [SEALED_TOUCHES_NONE.format(region=f, patch=p) for f in shut for p in opened]
-        outside = outer_fluid(cfg)
-        if outside is not None and outside not in shut:
-            lines.append(OUTSIDE_TOUCHES_SOME.format(region=outside, patches=" ".join(opened)))
-        return "\n" + CHECK_SEALED.format(checks="\n".join(lines))
+        if opened and shut:
+            lines += [SEALED_TOUCHES_NONE.format(region=f, patch=p) for f in shut for p in opened]
+            outside = outer_fluid(cfg)
+            if outside is not None and outside not in shut:
+                lines.append(OUTSIDE_TOUCHES_SOME.format(region=outside, patches=" ".join(opened)))
+        # 0.15.0: an orthotropic solid's heat flows are read from its neighbours, so it
+        # may not touch an stl domain face that carries heat (which solid touches one is
+        # known only once meshed).
+        from foamtools.recipes.cht_steady.topology import orthotropic_regions, split_boundaries
+
+        for bname in split_boundaries(cfg):
+            kind = cfg.boundaries[bname].condition.type
+            if kind not in NO_HEAT:
+                lines += [ORTHO_TOUCHES_NONE.format(region=r, patch=bname, kind=kind)
+                          for r in orthotropic_regions(cfg)]  # fmt: skip
+        return "\n" + CHECK_SEALED.format(checks="\n".join(lines)) if lines else ""
 
     def _control_dict(self, cfg: ChtSteadyConfig) -> dict[str, Any]:
         t = cfg.run.transient
@@ -387,11 +428,12 @@ class ChtSteady(Recipe):
         every_step = (
             cfg.run.convergence.stop_when_settled is not None or cfg.run.transient is not None
         )
-        return {
+        functions = {
             o.function_object: function_object(o, every_step=every_step)
             for o in self.outputs(cfg)
             if o.function_object  # not sums or log-file outputs
         }
+        return {**functions, **plot_functions(cfg)}
 
     def input_files(self, cfg: ChtSteadyConfig) -> list[str]:  # type: ignore[override]
         if cfg.blocks:
@@ -402,3 +444,43 @@ class ChtSteady(Recipe):
 
     def outputs(self, cfg: ChtSteadyConfig) -> list[Output]:  # type: ignore[override]
         return case_outputs(cfg)
+
+
+# Boundaries that carry no heat through a solid (open: a solid's piece is adiabatic).
+NO_HEAT = {"adiabatic", "empty", "open"}
+
+
+def _orthotropic_problems(cfg: Any) -> list[str]:
+    """0.15.0: orthotropic solids. OpenFOAM's wallHeatFlux rates a solid's walls with an
+    isotropic conductivity (|k|, wallHeatFlux.C: thermo.alpha()), so an orthotropic
+    solid's heat flows are read from its neighbours' sides. Hence: no heat-carrying
+    boundary of its own, and no two orthotropic solids that may touch."""
+    from foamtools.recipes.cht_steady.topology import (
+        boundary_regions,
+        orthotropic_regions,
+        split_boundaries,
+    )
+
+    problems = []
+    ortho = orthotropic_regions(cfg)
+    split = split_boundaries(cfg)  # stl domain faces: checked by the Allrun once meshed
+    for bname, b in cfg.boundaries.items():
+        owners = [r for r in boundary_regions(cfg, b) if r in ortho]
+        if owners and bname not in split and b.condition.type not in NO_HEAT:
+            problems.append(
+                f"boundaries.{bname}: {b.condition.type} on the orthotropic solid "
+                f"{owners[0]} isn't supported (its heat flow couldn't be reported: "
+                "wallHeatFlux rates solids isotropically); only adiabatic"
+            )
+    if len(ortho) > 1:
+        if cfg.blocks:
+            touching = [(a, b) for (a, _), b in cfg.block_neighbours().items()
+                        if a in ortho and b in ortho and a < b]  # fmt: skip
+        else:  # which STL solids touch is only known after meshing
+            touching = [(ortho[0], ortho[1])]
+        for a, b in touching:
+            problems.append(
+                f"regions.{a}, regions.{b}: two orthotropic solids that may touch aren't "
+                "supported (the heat between them couldn't be reported)"
+            )
+    return problems
