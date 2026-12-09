@@ -192,6 +192,7 @@ foamtools build <config.yaml>  # generate the case into cases/<name> (--overwrit
 foamtools results <case> [--json f.json]   # a finished case's outputs + energy balance
 foamtools plot <case> [--out dir]          # cut plots (config plots.planes) as PNGs
 foamtools history <case> [--outputs 'T_*'] [--json f] [--csv f]   # goal histories vs settle limits
+foamtools report <case> [--choices f] [--out f.html]   # self-contained HTML: goals, balance, plots, setup
 foamtools paraview <case> [--plain]        # the case in ParaView: regions, last time, T degC
 foamtools paraview <case> --state f.pvsm   # a view saved in ParaView, on this case, last time
 foamtools verify verification/<problem> --case cases/<name>   # PASS/FAIL + drift

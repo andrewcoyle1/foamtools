@@ -289,6 +289,57 @@ def _write_history_csv(path: Path, found) -> None:
 
 
 @app.command()
+def report(
+    case: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    choices_file: Annotated[
+        Path | None,
+        typer.Option("--choices", help="the study's choices: its title, goals, equation goals"),
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="the HTML file (default <case>/report.html)")
+    ] = None,
+) -> None:
+    """One self-contained HTML report of a finished case (Flow Simulation's Report): the
+    goals, energy balance, goal plots, cut plots and setup."""
+    from foamtools.geometry.choices import read_choices
+    from foamtools.results.history import read_histories
+    from foamtools.results.report import ReportData, equation_rows, report_html
+
+    try:
+        recipe, cfg, values, prov = _load_case(case)
+        chosen = read_choices(choices_file) if choices_file is not None else None
+        balance = energy_balance(cfg, values)
+        earlier = _earlier(case, recipe, cfg)
+        absent = absent_outputs(case, recipe.outputs(cfg), cfg.run.window, cfg.run.write_every)
+        histories, settle = read_histories(case, recipe.outputs(cfg))
+        finished, last = run_state(case, recipe.solver_for(cfg))
+        notes = {}
+        if chosen is not None:
+            for body, b in chosen.bodies.items():
+                if b.note:
+                    notes[b.region or body.lower()] = b.note
+        data = ReportData(
+            case=case.resolve(), prov=prov,
+            title=(chosen.title if chosen is not None and chosen.title else cfg.name),
+            description=(chosen.description if chosen is not None and chosen.description
+                         else prov["config"].get("description") or ""),
+            finished=finished, last_time=last, outputs=recipe.outputs(cfg), values=values,
+            earlier=earlier, absent=absent, balance=balance,
+            limit=cfg.run.convergence.energy_balance_rel, histories=histories, settle=settle,
+            goals=list(chosen.goals) if chosen is not None else [],
+            equations=equation_rows(chosen.equation_goals, values) if chosen is not None else [],
+            planes=_plots_json(case, cfg), notes=notes,
+        )  # fmt: skip
+        target = out or case / "report.html"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(report_html(data), encoding="utf-8", newline="\n")
+    except (RecipeError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"{target}  ({target.stat().st_size / 1024:.0f} kB)")
+
+
+@app.command()
 def paraview(
     case: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
     program: Annotated[

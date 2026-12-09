@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.13.0)
+# foamtools add-in for SOLIDWORKS (0.14.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -23,6 +23,7 @@ more studies (Flow Simulation's projects: Clone study), which share its export:
     cases\<name>\        the built case, then the pulled run
     results.json         foamtools results --json: what the goal table and the tree show
     results_history.json  written with it (0.13.0): each output's history, for the goal plot
+    report.html          8 Report (0.14.0): the study on one self-contained page
     active_study.txt     the study the tab, tree and pane work on (empty: the first)
     studies\<study>\     a cloned study: its own choices, yaml, geometry\, cases\, results.json
         <document>_<configuration>_<study>.choices.json / .yaml   (export: ..\..\export)
@@ -59,6 +60,7 @@ deleted one goes to the Recycle Bin.
 | Study tree | shows the study tree |
 | Run | the Run dialog (below) |
 | Results | reads the case's results into the goal table (asks to pull first if they aren't here) |
+| Report | Flow Simulation's Report (its help, Report, `UG_HTML/main/t/6y.html`: "analysis report in ... HTML file formats"; 0.14.0): `foamtools report` of the active study's case with its choices into `report.html` in the study's folder, then opened in the browser. One self-contained page (no files beside it, no network): the goals (equation goals worked out as in the goal table) with delta, criterion and progress, the energy balance, a goal plot per goal (hover for values), the cut plots, the setup as solved (the config's materials, regions, boundaries, contacts; body notes from the choices) and every output. Also step 8 in the task pane |
 | What If | the active study's What If analysis (the last one; a new one if it has none; more in the study tree): below |
 | Compare | the goals of the configuration's studies and What If design points side by side: below |
 
@@ -305,6 +307,10 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 23 (0.14.0): the report of the real case with the study's choices: written into the
+study's folder, self-contained (no `src`/`href` but data), with its goals, balance, goal plots
+and setup, the equation goals named; the tab's Report command and the pane's step.
 
 Section 22 (0.13.0): goal plots, on the real case: the histories written beside
 results.json and read, a temperature's values over the window and its progress, settled

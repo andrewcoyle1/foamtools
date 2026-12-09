@@ -432,6 +432,7 @@ namespace Foamtools.SolidWorksAddin
 
         public void CmdRun() => OnActive((d, s) => { ShowPane(); pane?.OpenRun(); });
         public void CmdResults() => OnActive((d, s) => { ShowPane(); pane?.LoadResults(); });
+        public void CmdReport() => OnActive((d, s) => { ShowPane(); pane?.MakeReport(); });
 
         /// <summary>The active study's What If: the one there is, else a new one (more: the study tree).</summary>
         public void CmdWhatIf() => OnActive((d, s) =>

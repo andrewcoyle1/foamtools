@@ -54,6 +54,7 @@ namespace Foamtools.SolidWorksAddin
             new Command { Name = "Study tree", Tip = "Show the foamtools study tree in the FeatureManager", Callback = "CmdTree", Glyph = "≡", Color = Color.FromArgb(40, 140, 60) },
             new Command { Name = "Run", Tip = "Run the active study: where, how many processes; build, push, start from scratch, load the results when it ends", Callback = "CmdRun", Glyph = "▶", Color = Color.FromArgb(30, 150, 60) },
             new Command { Name = "Results", Tip = "The goal table of the active study (pulled from the run host first if need be)", Callback = "CmdResults", Glyph = "°", Color = Color.FromArgb(200, 60, 60) },
+            new Command { Name = "Report", Tip = "One HTML page of the active study (Flow Simulation's Report): goals, energy balance, goal plots, cut plots, setup", Callback = "CmdReport", Glyph = "▤", Color = Color.FromArgb(200, 60, 60) },
             new Command { Name = "What If", Tip = "A What If analysis of the active study (Flow Simulation's Parametric Study): input variables, design points, run as one queue", Callback = "CmdWhatIf", Glyph = "?", Color = Color.FromArgb(150, 70, 160) },
             new Command { Name = "Compare", Tip = "The goals of this configuration's studies (and What If design points) side by side, with differences from a reference", Callback = "CmdCompare", Glyph = "Δ", Color = Color.FromArgb(200, 60, 60) },
         };

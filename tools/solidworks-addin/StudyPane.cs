@@ -83,6 +83,7 @@ namespace Foamtools.SolidWorksAddin
                     RunSteps(Cmd("results", s => s.Results(), after: ShowResults))),
                 Step("7 ParaView", "Open the pulled case in ParaView: slices, contours, flow lines, surface temperatures", () =>
                     RunSteps(Cmd("paraview", s => s.Paraview()))),
+                Step("8 Report", "One HTML page of the study: goals, energy balance, goal plots, cut plots, setup (report.html in the study's folder)", MakeReport),
                 stopButton));
             var browse = new Button { Text = "…", Width = 28 };
             browse.Click += (o, e) => BrowseFoamtools();
@@ -462,6 +463,29 @@ namespace Foamtools.SolidWorksAddin
 
         /// <summary>The goal table: from the case here if it has results, else (asked)
         /// pulled from the run host first.</summary>
+        /// <summary>Whether a made report is opened in the browser (the checker turns it off).</summary>
+        public static bool OpenReports = true;
+
+        /// <summary>`foamtools report` of the active study into its folder, then opened.</summary>
+        public void MakeReport()
+        {
+            shownDoc = null;
+            RefreshDoc();
+            if (study == null) return;
+            if (runner.Busy) { Append("A command is running: wait for it (or Stop)."); return; }
+            if (!Directory.Exists(Path.Combine(study.Case, "postProcessing")))
+            {
+                Append($"No results here yet ({study.Case}): 5 Pull first.");
+                return;
+            }
+            RunSteps(Cmd("report", s => s.Report(), after: s =>
+            {
+                Append("Report: " + s.ReportPath);
+                if (OpenReports && File.Exists(s.ReportPath))
+                    Process.Start(new ProcessStartInfo(s.ReportPath) { UseShellExecute = true });
+            }));
+        }
+
         public void LoadResults()
         {
             shownDoc = null;

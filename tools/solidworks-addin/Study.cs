@@ -262,6 +262,11 @@ namespace Foamtools.SolidWorksAddin
         public string[] Results() => new[] { "results", CaseArg, "--json", "results.json" };
         /// <summary>The pulled case in ParaView (0.9.0): every region, last time, T in °C.</summary>
         public string[] Paraview() => new[] { "paraview", CaseArg };
+
+        /// <summary>The study's HTML report (Flow Simulation's Report), into the study's folder.</summary>
+        public string[] Report() => new[] { "report", CaseArg, "--choices", ChoicesPath, "--out", "report.html" };
+
+        public string ReportPath => Path.Combine(Folder, "report.html");
         public string ResultsPath => Path.Combine(Folder, "results.json");
 
         string CaseArg => Path.Combine("cases", ConfigName() ?? Name);

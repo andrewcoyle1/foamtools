@@ -43,6 +43,7 @@ foamtools run  cases\<name> --watch            # Ctrl+C stops watching, not the 
 foamtools pull cases\<name>
 foamtools results cases\<name>
 foamtools history cases\<name> --outputs 'T_max_*'   # each output per iteration vs its settle limit
+foamtools report cases\<name> [--choices f.choices.json]   # one self-contained HTML page
 ```
 
 ## The interactive prompt

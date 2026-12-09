@@ -344,6 +344,7 @@ static class Program
         }
         CheckPlots(study, work);
         if (res != null) CheckGoalPlots(study, work);
+        if (res != null) CheckReport(exe, study, finished);
         CheckAbsent(study, facts, work);
         Expect(RunForm.Running(new[] { "QUEUE RUNNING (pid 3)", "--- queue.log ---", "12:00:01 done a: End", "=== a_dp1 ===", "NOT RUNNING" }) == true
                && RunForm.Running(new[] { "QUEUE NOT RUNNING", "--- queue.log ---", "12:00:01 queue finished", "=== a_dp2 ===", "RUNNING (pid 9)" }) == false,
@@ -834,6 +835,32 @@ static class Program
             if (saved != null) File.WriteAllText(path, saved, new UTF8Encoding(false));
             else File.Delete(path);
         }
+    }
+
+    // 23. the report (Flow Simulation's Report: its help, Report, 6y.html): `foamtools report`
+    // of the real case with the study's choices, into the study's folder: one page, nothing
+    // beside it; the tab's Report command; the pane's step 8.
+    static void CheckReport(string exe, Study study, string finished)
+    {
+        string[] args = study.Report();
+        Expect(args[0] == "report" && args.Contains("--choices") && args[Array.IndexOf(args, "--choices") + 1] == study.ChoicesPath
+               && args[args.Length - 1] == "report.html" && study.ReportPath == Path.Combine(study.Folder, "report.html"),
+               "report arguments: " + string.Join(" ", args));
+        // the stand-in study's case is the real one passed in: report that, with the study's choices
+        var real = new List<string>(args) { };
+        real[1] = finished;
+        int code = RunSync(exe, real.ToArray(), study.Folder);
+        string page = File.Exists(study.ReportPath) ? File.ReadAllText(study.ReportPath) : "";
+        var c = Choices.Load(study.ChoicesPath);
+        Expect(code == 0 && page.StartsWith("<!DOCTYPE html>") && page.Contains("<h2>Goals</h2>") && page.Contains("<h2>Energy balance</h2>")
+               && page.Contains("<h2>Goal plots</h2>") && page.Contains("<h2>Setup</h2>") && page.Contains("<figure class=\"plot\">")
+               && !System.Text.RegularExpressions.Regex.IsMatch(page, "(src|href)=\"(?!data:)"),
+               $"report of the real case: {page.Length / 1024} kB, {System.Text.RegularExpressions.Regex.Matches(page, "<figure class=\"plot\">").Count} goal plots, self-contained: {study.ReportPath}");
+        Expect(c.EquationGoals.Count == 0 || c.EquationGoals.All(g => page.Contains(System.Net.WebUtility.HtmlEncode(g.Name))),
+               $"its equation goals listed ({c.EquationGoals.Count})");
+        Expect(Commands.Items.Any(x => x.Name == "Report" && x.Callback == "CmdReport") && typeof(Addin).GetMethod("CmdReport") != null
+               && typeof(StudyPane).GetMethod("MakeReport") != null,
+               "tab: Report, its callback public; the pane's step 8 Report");
     }
 
     // 22. goal plots (Flow Simulation's goal plot: its help, Goal Plot, 5t.html; Goal Plot
