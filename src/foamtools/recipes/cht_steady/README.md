@@ -20,7 +20,7 @@ surfaces, open faces black; 0.12.0, verified on radiating_gap). In stl mode, flu
 enclosed by STL bodies (`sealed: true`) are solved beside the outside air (0.14.0,
 verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 
-## Scope of version 0.20
+## Scope of version 0.21
 
 | Supported | Not yet (rejected at build time with a message) |
 |---|---|
@@ -29,6 +29,7 @@ verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 | stl mode: solids without an STL (`point_inside_m`: the space the other STLs and the domain enclose; 0.10.0); `mesh.max_cells` sets snappyHexMesh's cell limit (0.10.0) | Refinement levels on a solid without an STL (it takes its neighbours' surface levels) |
 | stl mode: sealed fluid regions (`sealed: true`, enclosed by STL bodies; 0.14.0) beside one outside fluid | Surfaces (`geometry.surfaces`) inside a sealed fluid (they bound the outside fluid only) |
 | stl mode: face groups (`regions.<solid>.faces.<group>`, a named solid in the body's ASCII STL; 0.16.0): their own emissivity, on patches of their own; a surface heat source (`power_W`, 0.17.0); a surface goal (`goal`, 0.18.0) | Face groups in blocks mode, on a solid without an STL, or from a binary STL (no names); settings other than `emissivity`, `power_W` and `goal`; a goal's faces on a domain face (only faces between regions are reported) or on two solids |
+| stl mode: two-resistor components (`regions.<solid>.two_resistor`; 0.21.0): Flow Simulation's compact package model; top and bottom face groups carry theta_jc and theta_jb, the component's other faces adiabatic | Two-resistor components in blocks mode, with a contact resistance on them, or with an orthotropic junction |
 | | Surface refinement other than per-surface/per-region `level`; any `level` in 2D (0.8.1); feature-edge files; layers |
 | Solid regions, constant properties; orthotropic conductivity along x, y, z (`k_W_per_mK: [kx, ky, kz]`; 0.15.0) | Turbulent flow (`k_omega_sst`) |
 | Laminar fluid regions: ideal gas, constant mu and cp, gravity | Radiation by `viewFactor`; a radiation environment other than ambient |
@@ -493,6 +494,7 @@ with a cell field, every `solverFreq` iterations.
 | `whitebody_gap` | a solid face at emissivity 0 (a white body, Flow Simulation's Whitebody wall) beside a radiating fluid: written as 0, reflects all it receives, no net radiation (radiating_gap with B's face at 0: exact, conduction alone) | **verified** 8 Dec 2026 (0.15.0, local v2412): faces within 6e-7 K (tolerance 0.05 K), heat within 1.2e-9 W (1e-4 W), radiation 1.1e-9 W, balance 8.7e-8. B black or at 0.6: 3.5 / 2.3 K off. **Mac (v2512) 9 Dec 2026, 0.15.0: VERIFIED, the same digits.** |
 | `face_emissivity_gap` | face groups (0.16.0): radiating_gap from STL bodies in stl mode (1D), A's gap face a group at 0.8 against A's own 0.3, A's back face a group carrying a contact resistance to A's other half (every face of A's interfaces on group patches), B's gap face at B's own 0.6 beside a group (beyond the domain, no faces) at 0.05; topoSet, `-useFaceZones`, outputs over the pieces (exact: radiating_gap with the resistance in series) | **verified** 9 Dec 2026 (0.16.0, local v2412): faces within 1.6e-5 K (tolerance 0.05 K), heat within 1.7e-10 W (6.25e-8 W), balance 3.7e-8. Without the face groups (run): A's gap face 1.39 K off, heat 232 x the tolerance. Mac (v2512) not yet. 0.18.0 (WSL, 9 Dec 2026): VERIFIED, the same digits; goals on the gap face (T 1.6e-5 K, Q 1.6e-10 W) and the back face (8.9e-6 K, 1.6e-10 W). |
 | `face_source_wall` | a surface heat source on a face group (0.17.0): two STL walls (k 1 and 10) between fixed temperatures, 3000 W/m2 on A's face against B; topoSet's zone beside the group's patch, the cellZone fvOptions entry, heat in counted in the balance (exact 1D; controls: no source, the power spread through A: 31-63 x the K tolerance) | **verified** 9 Dec 2026 (0.17.0, local v2412; 0.18.0 the same digits, with the heater's goal: T mean and max 9.8e-3 K low, Q 2.04e-8 W, the same shift): interface 9.8e-3 K low (tolerance 0.05 K), heat split 2.04e-8 W (1e-7 W), heat generated 5e-14 W (7.5e-9 W), balance 5.4e-9: each the half-cell shift predicted (`analytic.py --layer`). The split's first tolerance, 7.5e-9 W, left that shift out and failed by it; widened after the run (its README). **Mac (v2512) 9 Dec 2026, 0.17.0: VERIFIED, the same digits.** |
+| `two_resistor_stack` | two-resistor components (0.21.0): a chip (junction k 1000, 20 kW/m2) between a board and a lid (k 1e4: isothermal across) beside a filler (k 1), 2D stl; theta_jc and theta_jb as resistance layers on the top and bottom groups (theta x the STL area), the side against the filler adiabatic (exact: two 1D columns) | **verified** 10 Dec 2026 (0.21.0, local v2412): Tj max 9.0e-5 K and mean 7.5e-5 K low (tolerance 0.01 K), the split 1.7e-8 W (8e-6 W), side 0 W, filler 4.5e-5 K, balance 1.1e-10. Control (the same faces as contact resistances, the side bare): Tj 7.87 K low, 4.2e-3 W through the side. Mac (v2512) not yet. |
 | `heated_cavity_gci` | mesh study, blocks mode: `heated_cavity` at 40², 60², 90²; GCI against Hortmann et al. 1990 (Nu 2.2448) | **accepted** (0.8.0, local v2412 and Mac v2512): p = 1.98, Nu_ext 2.24517 (+0.016 %), GCI 0.136 % |
 
 **0.8.0 rerun** (7 Dec 2026, local v2412; fluid solver tolerances changed, solid-only
@@ -507,6 +509,15 @@ both studies identical to local in every printed digit; heated_cavity differs in
 4 MPI processes, Open MPI on the Mac and MPICH locally).
 ## Changelog
 
+- 0.21.0 (10 Dec 2026): two-resistor components (`regions.<solid>.two_resistor`,
+  Flow Simulation's compact chip model): the top and bottom face groups' patches get
+  a resistance layer of theta x the group's STL area (`thicknessLayers`/`kappaLayers`,
+  on both sides, as contact resistances: tutorial multiRegionHeater), every other
+  patch of the component's interfaces is adiabatic on both sides (`zeroGradient`; on a
+  radiating fluid's side the re-radiating adiabatic wall of 0.13.0). No new OpenFOAM
+  keyword. New problem `two_resistor_stack` VERIFIED in WSL. Cases without
+  `two_resistor` identical to 0.20.0 apart from the version (every verification case
+  built at both and compared).
 - 0.20.0 (9 Dec 2026): every case gets an empty `<case>.foam`, by which ParaView's
   OpenFOAM reader opens it (`foamtools paraview <case>`). Nothing else changes.
 - 0.19.0 (9 Dec 2026): cut plots: `plots.planes`, one `surfaces` function object per

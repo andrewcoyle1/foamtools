@@ -524,6 +524,12 @@ def draft_config(
 
 
 STILL_AIR = "still_air"  # internal_air: solid
+# A two-resistor component's junction (cht-steady 0.21.0): Flow Simulation models it as
+# "a high conductivity body" (Technical Reference, Two-resistor Components) and gives no
+# value. 1000 W/(m K): a 1 mm package of 10 mm x 10 mm then adds t/(k A) = 0.01 K/W
+# across itself, small beside the theta_jc and theta_jb of real packages (0.1-10 K/W).
+JUNCTION = "two_resistor_junction"
+JUNCTION_K = 1000.0
 
 
 def wall_name(face: str) -> str:
@@ -701,6 +707,18 @@ def render(
             f"rho_kg_per_m3: {_num(rho) if rho is not None else '1000'}, "
             f"cp_J_per_kgK: {_num(cp) if cp is not None else '1000'} }}  # {'; '.join(notes)}"
         )
+    here_names = {b.name for b in facts.bodies}
+    components = {comp.body: (cname, comp) for cname, comp in c.components.items()
+                  if comp.body in here_names}  # fmt: skip
+    for cname, comp in c.components.items():
+        if comp.body not in here_names:
+            warnings.append(f"choices: components.{cname}: no body {comp.body} imported; ignored")
+    if components:
+        out.append(
+            f"  {JUNCTION}: {{ phase: solid, k_W_per_mK: {_num(JUNCTION_K)}, rho_kg_per_m3: 1000, "
+            "cp_J_per_kgK: 1000 }  # two-resistor components' junction: a high-conductivity "
+            "plate (Flow Simulation)"
+        )
     if kept and c.internal_air == "solid":
         air = library["air"]
         k_air = air["mu_Pa_s"] * air["cp_J_per_kgK"] / air["Pr"]
@@ -737,6 +755,11 @@ def render(
         bg = face_groups.get(body)
         lines = []
         for g in bg.groups if bg is not None else []:
+            if g.component is not None:
+                n = f"{g.faces} face" + ("s" if g.faces != 1 else "")
+                lines.append(f"      {g.name}: {{}}   # the {g.side} of component "
+                             f"{g.component}: {n}")  # fmt: skip
+                continue
             settings, what = [], []
             if c.radiation and g.emissivity is not None:
                 settings.append(f"emissivity: {_num(g.emissivity)}")
@@ -757,6 +780,8 @@ def render(
         for k, u in enumerate(lost.get(body, []), 1):
             ch = u.choice
             where = f"{1e6 * ch.area_m2:.4g} mm2 near {_vec(np.round(ch.point_m, 5))} m"
+            if u.component is not None:
+                continue  # two_resistor's top or bottom: TODO there
             if u.source is not None:
                 setting = f"source {u.source}, {_num(u.power_W)} W of it"
                 todo_line = "{ power_W: TODO }"
@@ -801,6 +826,8 @@ def render(
         else:
             m = b.material
             mat = mat_key.get((m["name"], m.get("database", ""))) if m else None
+        if b.name in components:
+            mat = JUNCTION
         if mat is None:
             todo += 1
         cells = background / 2**level
@@ -813,6 +840,31 @@ def render(
         if bc is not None and bc.level is not None:
             note += " (level chosen)"
         power = bc.power_W if bc is not None else None
+        comp_lines: list[str] = []
+        if b.name in components:
+            cname, comp = components[b.name]
+            if power and comp.power_W:
+                warnings.append(
+                    f"choices: bodies.{b.name}.power_W: the body is the component {cname}; "
+                    f"its power_W ({_num(comp.power_W)} W) counts"
+                )
+            power = comp.power_W or power
+            bg = face_groups.get(b.name)
+            side_group = {g.side: g.name for g in (bg.groups if bg else []) if g.component}
+            ends = []
+            for side in ("top", "bottom"):
+                if side in side_group:
+                    ends.append(f"{side}: {side_group[side]}")
+                else:
+                    todo += 1
+                    ends.append(f"{side}: TODO")
+            note = f"   # component {cname}" + (f": {comp.note}" if comp.note else "")
+            if any(e.endswith("TODO") for e in ends):
+                note += "; a face picked in the CAD wasn't found: pick it again"
+            comp_lines = [
+                f"    two_resistor: {{ theta_jc_K_per_W: {_num(comp.theta_jc_K_per_W)}, "
+                f"theta_jb_K_per_W: {_num(comp.theta_jb_K_per_W)}, {', '.join(ends)} }}{note}"
+            ]
         out += [
             f"  {region[b.name]}:" + (f"   # {bc.note}" if bc is not None and bc.note else ""),
             "    type: solid",
@@ -824,6 +876,7 @@ def render(
             else "    # heat_sources: [{ power_W: TODO }]",
             *emissivity(bc),
             *faces(b.name),
+            *comp_lines,
         ]
     here_faces = {u.body for u in unmatched_faces or []} - here
     for body in sorted(here_faces):

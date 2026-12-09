@@ -728,3 +728,112 @@ def test_choices_surface_goals(tmp_path):
 def test_choices_bad_surface_goals_are_rejected(tmp_path, goals, message):
     config, output = import_with(tmp_path, {**FULL, "surface_goals": goals}, code=1)
     assert message in output, output
+
+
+# -- two-resistor components (choices `components`; cht-steady 0.21.0) ------------------
+
+
+def test_choices_component_renders_two_resistor(tmp_path):
+    """A chip as Flow Simulation's two-resistor component: its top and bottom faces as
+    groups, the junction material, theta x each group's area as the resistance layers
+    of the built case, and the component's power over the body's."""
+    from foamlib import FoamFieldFile
+
+    from foamtools.geometry.stl import read_stl_groups
+
+    export_with_faces(tmp_path / "export")
+    chosen = {
+        **FULL,
+        "contacts": [],
+        "faces": [_face("chip", "z+", emissivity=0.5)],  # dropped: the component's top
+        "components": {"CPU": {"body": "chip", "theta_jc_K_per_W": 0.5,
+                               "theta_jb_K_per_W": 4.0, "power_W": 3.0,
+                               "top": [_ref("chip", "z+")], "bottom": [_ref("chip", "z-")]}},
+    }  # fmt: skip
+    config, output = import_with(tmp_path, chosen)
+    assert "0 TODO" in output, output
+    assert "the emissivity chosen on this face of chip is dropped" in output
+    assert "bodies.chip.power_W: the body is the component CPU" in output
+    chip = read_stl_groups(tmp_path / "geometry" / "chip.stl")
+    assert {k: len(v) for k, v in chip.items()} == {"cpu_bottom": 2, "cpu_top": 2, "rest": 8}
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    soc = raw["regions"]["soc"]
+    assert soc["material"] == draft.JUNCTION
+    assert raw["materials"][draft.JUNCTION]["k_W_per_mK"] == draft.JUNCTION_K
+    assert soc["heat_sources"] == [{"power_W": 3.0}]
+    assert soc["faces"] == {"cpu_bottom": {}, "cpu_top": {}}
+    assert soc["two_resistor"] == {"theta_jc_K_per_W": 0.5, "theta_jb_K_per_W": 4.0,
+                                   "top": "cpu_top", "bottom": "cpu_bottom"}  # fmt: skip
+    loaded, base = load_config(config)
+    case = get_recipe("cht-steady").generate(
+        loaded, tmp_path / "case", git={"commit": "0" * 40, "dirty": False}, base_dir=base
+    )
+    T = FoamFieldFile(case / "0.orig" / "soc" / "T").boundary_field
+    top = T["soc_cpu_top_soc_to_floor"]  # every zone's piece on every interface
+    assert list(top["thicknessLayers"]) == pytest.approx([0.5 * 400e-6])  # 20 x 20 mm
+    bottom = T["soc_cpu_bottom_soc_to_floor"]
+    assert list(bottom["thicknessLayers"]) == pytest.approx([4.0 * 400e-6])
+    assert T["soc_to_floor"]["type"] == "zeroGradient"
+
+
+def test_choices_component_face_not_found_is_todo(tmp_path):
+    export_with_faces(tmp_path / "export")
+    gone = _ref("chip", "z-")
+    gone["point_m"] = [p + 0.01 for p in gone["point_m"]]
+    chosen = {**FULL, "contacts": [],
+              "components": {"cpu": {"body": "chip", "theta_jc_K_per_W": 0.5,
+                                     "theta_jb_K_per_W": 4.0, "top": [_ref("chip", "z+")],
+                                     "bottom": [gone]}}}  # fmt: skip
+    config, output = import_with(tmp_path, chosen)
+    assert "1 TODO" in output, output
+    text = config.read_text(encoding="utf-8")
+    assert "top: cpu_top, bottom: TODO }   # component cpu; a face picked in the CAD" in text
+
+
+@pytest.mark.parametrize(
+    "components, extra, message",
+    [
+        (
+            {
+                "a": {
+                    "body": "chip",
+                    "theta_jc_K_per_W": 1,
+                    "theta_jb_K_per_W": 1,
+                    "top": [],
+                    "bottom": [],
+                }
+            },
+            {},
+            "at least 1",
+        ),  # fmt: skip
+        (
+            {
+                "a": {
+                    "body": "chip",
+                    "theta_jc_K_per_W": 1,
+                    "theta_jb_K_per_W": 1,
+                    "top": [{"body": "floor", "area_m2": 1e-4, "point_m": [0, 0, 0]}],
+                    "bottom": [{"body": "chip", "area_m2": 1e-4, "point_m": [0, 0, 0]}],
+                }
+            },
+            {},
+            "not floor",
+        ),  # fmt: skip
+        (
+            {
+                "a": {
+                    "body": "chip",
+                    "theta_jc_K_per_W": 1,
+                    "theta_jb_K_per_W": 1,
+                    "top": [{"body": "chip", "area_m2": 1e-4, "point_m": [0, 0, 0]}],
+                    "bottom": [{"body": "chip", "area_m2": 1e-4, "point_m": [0, 0, 0]}],
+                }
+            },
+            {"contacts": [{"between": ["chip", "floor"], "R_K_per_W": 1}]},
+            "its resistances",
+        ),
+    ],
+)
+def test_choices_bad_components_are_rejected(tmp_path, components, extra, message):
+    _, output = import_with(tmp_path, {**FULL, **extra, "components": components}, code=1)
+    assert message in output

@@ -15,7 +15,7 @@ namespace Foamtools.SolidWorksAddin
     /// </summary>
     public sealed class Item
     {
-        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf }
+        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor }
 
         public string Text;
         public string Tip;            // the node's tooltip (null: Text): what a setting is applied to,
@@ -116,6 +116,21 @@ namespace Foamtools.SolidWorksAddin
                 });
             }
             items.Add(surface);
+
+            // two-resistor components (Flow Simulation's): the body is the junction
+            var comps = new Item { Text = $"Two-resistor components ({F(c.Components.Sum(x => x.PowerW))} W)", Kind = Item.What.TwoResistor, Group = true };
+            foreach (ComponentChoice k in c.Components)
+            {
+                bool gone = !modelled.Contains(k.Body);
+                comps.Children.Add(new Item
+                {
+                    Text = k.Text + (gone ? " (THE BODY IS LEFT OUT)" : ""),
+                    Tip = $"{k.Text}: top {k.Top.Count} face{(k.Top.Count == 1 ? "" : "s")} (θJC), bottom {k.Bottom.Count} (θJB); "
+                          + $"its junction temperature is the goal {k.TjOutput(c)}" + (k.Note.Length > 0 ? $". {k.Note}" : ""),
+                    Kind = Item.What.TwoResistor, Key = k.Name, Faces = k.Top.Concat(k.Bottom).ToList(), CanDelete = true, Todo = gone,
+                });
+            }
+            items.Add(comps);
 
             if (c.Radiation)
             {
@@ -390,6 +405,7 @@ namespace Foamtools.SolidWorksAddin
                 case Item.What.HeatSource: foreach (string b in item.Bodies) c.Body(b).PowerW = null; break;
                 case Item.What.SurfaceSource: if (c.Sources.RemoveAll(src => src.Name == item.Key) == 0) return false; break;
                 case Item.What.SurfaceGoal: if (c.SurfaceGoals.RemoveAll(fg => fg.Name == item.Key) == 0) return false; break;
+                case Item.What.TwoResistor: if (c.Components.RemoveAll(k => k.Name == item.Key) == 0) return false; break;
                 case Item.What.Emissivity:
                     foreach (string b in item.Bodies) c.SetSurface(b, null, null);
                     foreach (FaceChoice f in item.Faces) c.SetFaceSurface(f, null, null);

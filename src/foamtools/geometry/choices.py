@@ -124,6 +124,31 @@ class SurfaceGoalChoice(_Strict):
         return self
 
 
+class ComponentChoice(_Strict):
+    """A two-resistor component (Flow Simulation's compact model for a chip): the body is
+    the junction, a high-conductivity plate generating ``power_W``, reaching its
+    surroundings through its ``top`` faces (theta_jc, junction to case) and its
+    ``bottom`` faces (theta_jb, junction to board); its other faces are adiabatic.
+    Rendered as the region's ``two_resistor`` (cht-steady 0.21.0)."""
+
+    body: str
+    theta_jc_K_per_W: Positive
+    theta_jb_K_per_W: Positive
+    power_W: Annotated[float, Field(ge=0)] = 0.0
+    top: Annotated[list[FaceRef], Field(min_length=1)]
+    bottom: Annotated[list[FaceRef], Field(min_length=1)]
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _on_its_body(self):
+        others = sorted({f.body for f in [*self.top, *self.bottom]} - {self.body})
+        if others:
+            raise ValueError(
+                f"its top and bottom faces are on {self.body}, not {', '.join(others)}"
+            )
+        return self
+
+
 class EquationGoal(_Strict):
     """A goal worked out from outputs (Flow Simulation's equation goal): the add-in
     evaluates it from the results; not in the config."""
@@ -213,6 +238,7 @@ class Choices(_Strict):
     faces: list[FaceChoice] = []  # faces with their own emissivity, over their body's
     sources: dict[Name, SourceChoice] = {}  # surface heat sources, by name
     surface_goals: dict[Name, SurfaceGoalChoice] = {}  # goals on faces, by name
+    components: dict[Name, ComponentChoice] = {}  # two-resistor components, by name
     plots: bool = True  # three planes through the body with the most heat (foamtools plot)
     contacts: list[ContactChoice] = []
     background_cell_size_m: Positive | None = None
@@ -238,6 +264,27 @@ class Choices(_Strict):
                 raise ValueError(
                     f"surface_goals.{name}: named like {other} (outputs are in lower case)"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _one_component_per_body(self):
+        seen: dict[str, str] = {}
+        lower: dict[str, str] = {}
+        for name, comp in self.components.items():
+            other = seen.setdefault(comp.body, name)
+            if other != name:
+                raise ValueError(f"components.{name}: {comp.body} is already {other}")
+            other = lower.setdefault(name.lower(), name)
+            if other != name:
+                raise ValueError(
+                    f"components.{name}: named like {other} (groups are in lower case)"
+                )
+            for cc in self.contacts:
+                if comp.body in cc.between:
+                    raise ValueError(
+                        f"contacts {cc.between[0]}-{cc.between[1]}: {comp.body} is the "
+                        f"component {name}; its theta_jc/theta_jb are its resistances"
+                    )
         return self
 
     @model_validator(mode="after")

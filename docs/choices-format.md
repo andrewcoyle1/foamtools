@@ -43,6 +43,7 @@ Every key is optional; an unknown key is an error (naming it).
 | `surface_goals` | `{}` | goals on faces (Flow Simulation's surface goals), name: `{faces: [{body, area_m2, point_m, point_alt_m}], note}`, faces of one body: their mean and maximum temperature and the heat into the body, outputs `T_mean_`, `T_max_`, `Q_<name in lower case>` (shown as goals); rendered as face groups' `goal` (cht-steady 0.18.0); see Faces below |
 | `plots` | `true` | cut plots (cht-steady 0.19.0): three planes, one per axis, through the centre of the box of the body with the most heat (its `power_W` and the `sources` on its faces, a source counting for its first face's body), named `<region>_x/_y/_z`, nudged 1 µm off the centre; `false`: none |
 | `sources` | `{}` | surface heat sources (Flow Simulation's), name: `{power_W, faces: [{body, area_m2, point_m, point_alt_m}], note}`: W generated on those faces, shared among them by area; rendered as face groups' `power_W` (cht-steady 0.17.0); see Faces below |
+| `components` | `{}` | two-resistor components (Flow Simulation's compact chip model), name: `{body, theta_jc_K_per_W, theta_jb_K_per_W, power_W, top: [faces], bottom: [faces], note}`, faces as in `sources`, all on the body: the body becomes the junction (material `two_resistor_junction`, k 1000 W/(m K): Flow Simulation's "high conductivity body", no value given), generating `power_W` (over the body's own), reaching out only through its top faces (theta_jc) and bottom faces (theta_jb); rendered as its `two_resistor` (cht-steady 0.21.0), groups `<name>_top` and `<name>_bottom`. One per body; no `contacts` on it |
 | `contacts` | `[]` | `{between: [a, b], R_K_per_W: R}` (Flow Simulation's form: the config gets R × the contact area found) or `R_m2K_per_W`; the bodies must touch. Touching bodies without an entry are in perfect contact |
 | `background_cell_size_m` | model size / 15 | snappyHexMesh's background cell |
 | `max_cells` | 5000000 | snappyHexMesh's cell limit |
@@ -104,6 +105,11 @@ A surface goal's faces are found the same way and get the goal's name (in lower 
 their group's name and its `goal`: `top`, or `source_pad_top` for a face that is also in
 the source pad (one group per combination of settings). A face not found only makes
 the goal smaller: a warning, not a TODO. A face is in one goal (the first that has it).
+
+A two-resistor component's top and bottom faces are found the same way and make the
+groups `<component>_top` and `<component>_bottom`, whatever else was chosen on those
+faces (an emissivity, a source or a goal there is dropped, with a warning). A face not
+found leaves `two_resistor`'s `top` or `bottom` as TODO.
 
 ```json
 "faces": [

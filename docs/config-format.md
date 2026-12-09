@@ -26,6 +26,7 @@ with a message, what it can't build yet:
 | stl mode: solids without an STL (`point_inside_m`; 0.10.0), `mesh.max_cells` (0.10.0) | refinement levels on a solid without an STL |
 | stl mode: sealed fluids (`sealed: true`, air enclosed by STL bodies; 0.14.0) | |
 | stl mode: face groups with their own `emissivity` (`regions.<solid>.faces`; 0.16.0), surface heat sources (`power_W`; 0.17.0) and surface goals (`goal`; 0.18.0) | face groups from a binary STL |
+| stl mode: two-resistor components (`regions.<solid>.two_resistor`; 0.21.0) | in blocks mode; with a contact resistance on the component; an orthotropic junction |
 | cut plots: `plots.planes` (temperature on fixed planes, written at the end of the run; 0.19.0) | other fields; planes not along an axis |
 
 A config describes one case: what the regions are, what they're made of, how they
@@ -179,6 +180,11 @@ regions:
       top: { emissivity: 0.12 }        # `solid top` in the STL; other faces: emissivity
       pad: { power_W: 3, goal: pad }   # a surface heat source on `solid pad` (0.17.0),
                                        # and a goal on its faces (0.18.0)
+    two_resistor:                      # stl mode, solids: Flow Simulation's two-resistor
+      theta_jc_K_per_W: 0.5            # component (0.21.0): junction to case, via `top`
+      theta_jb_K_per_W: 4.0            # junction to board, via `bottom`
+      top: top                         # face groups listed under faces (`top: {}` will do)
+      bottom: bottom
     mesh: { level: [4, 5] }            # stl mode, 3D: surface refinement min/max level
 ```
 
@@ -229,6 +235,17 @@ regions:
   that read alike are rejected. Outputs keep their names (`T_<a>_to_<b>`,
   `Q_<a>_to_<b>` include the groups' faces). `foamtools geometry import --choices`
   writes such STLs from CAD faces.
+- **Two-resistor components** (`two_resistor`, stl mode, solids with face groups;
+  0.21.0): Flow Simulation's compact model of a small package (Technical Reference,
+  "Two-resistor Components"). The region is the junction: a high-conductivity body
+  (give it a high k, e.g. 1000 W/(m K); `geometry import --choices` does), heated by
+  its `heat_sources`. Its `top` face group reaches its neighbours through `theta_jc`,
+  its `bottom` group through `theta_jb` (K/W for the package, spread over the group's
+  STL area: R'' = theta x A, as a resistance layer on both sides of those faces); every
+  other face of it is adiabatic. Its junction temperature is `T_max_<region>` (and
+  `T_mean_<region>`). A contact resistance (`interfaces`) on the component is rejected
+  (it would add to theta); so is an orthotropic junction. A group that reaches past the
+  domain (a 2D case) spreads theta over its whole STL area, not the meshed part.
 
 ## Interfaces
 

@@ -161,6 +161,26 @@ class FaceGroup(Strict):
     goal: Identifier | None = None
 
 
+class TwoResistor(Strict):
+    """Flow Simulation's two-resistor component (0.21.0): a small package as a flat
+    plate whose junction (the region, a high-conductivity body heated by its
+    heat_sources) reaches its surroundings only through its top face group (theta_jc,
+    junction to case) and its bottom face group (theta_jb, junction to board); every
+    other face is adiabatic. The resistances are the package's, in K/W: spread over
+    each group's area."""
+
+    theta_jc_K_per_W: PositiveFloat
+    theta_jb_K_per_W: PositiveFloat
+    top: Identifier
+    bottom: Identifier
+
+    @model_validator(mode="after")
+    def _two_groups(self) -> TwoResistor:
+        if self.top == self.bottom:
+            raise ValueError("top and bottom are two different face groups")
+        return self
+
+
 class Region(Strict):
     type: Literal["solid", "fluid"]
     material: Identifier
@@ -177,6 +197,23 @@ class Region(Strict):
     # stl mode, solids with an STL: settings per face group (a named solid in the STL),
     # e.g. one face's emissivity; the region's own settings apply to its other faces.
     faces: dict[Identifier, FaceGroup] | None = None
+    # stl mode, solids: Flow Simulation's two-resistor component (0.21.0)
+    two_resistor: TwoResistor | None = None
+
+    @model_validator(mode="after")
+    def _two_resistor_groups(self) -> Region:
+        tr = self.two_resistor
+        if tr is None:
+            return self
+        if self.type != "solid":
+            raise ValueError("two_resistor: a component is a solid region")
+        missing = [g for g in (tr.top, tr.bottom) if g not in (self.faces or {})]
+        if missing:
+            raise ValueError(
+                f"two_resistor: face group(s) {', '.join(missing)} not in this region's "
+                "faces; list them there (e.g. faces: {top: {}, bottom: {}})"
+            )
+        return self
 
     @model_validator(mode="after")
     def _box_ordered(self) -> Region:

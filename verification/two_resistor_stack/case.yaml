@@ -1,0 +1,66 @@
+foamtools: 1
+recipe: cht-steady
+name: two_resistor_stack
+description: >
+  Flow Simulation's two-resistor component: a chip between a board and a lid (both
+  near-isothermal), beside a filler, in a 2D stl case (one cell deep in z). Its top
+  face group reaches the lid through theta_jc, its bottom the board through theta_jb,
+  its side against the filler is adiabatic. Exact solution in analytic.py.
+
+materials:
+  plate:    { phase: solid, k_W_per_mK: 1.0e4, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  junction: { phase: solid, k_W_per_mK: 1000, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+  fill:     { phase: solid, k_W_per_mK: 1.0, rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }
+
+geometry:
+  mode: stl
+  domain:
+    min_m: [0.0, 0.0, 0.0]
+    max_m: [0.01, 0.003, 0.0001]
+
+regions:
+  board:
+    type: solid
+    material: plate
+    stl: geometry/board.stl
+  chip:
+    type: solid
+    material: junction
+    stl: geometry/chip.stl          # named solids: top, bottom, rest
+    heat_sources: [{ power_W: 0.008 }]   # 20 kW/m2 on its 4 mm x 0.1 mm footprint
+    faces:
+      top: {}
+      bottom: {}
+    # theta x the group's STL area (2.5e-6 m2: the groups reach past the domain)
+    # = 1e-3 and 3e-3 m2K/W
+    two_resistor: { theta_jc_K_per_W: 400.0, theta_jb_K_per_W: 1200.0, top: top, bottom: bottom }
+  filler:
+    type: solid
+    material: fill
+    stl: geometry/filler.stl
+  lid:
+    type: solid
+    material: plate
+    stl: geometry/lid.stl
+
+boundaries:
+  hot:
+    where: { domain: y+ }
+    condition: { type: fixed_temperature, T_K: 310.0 }
+  cold:
+    where: { domain: y- }
+    condition: { type: fixed_temperature, T_K: 300.0 }
+  ends:
+    where: { domain: [x-, x+] }
+    condition: { type: adiabatic }
+  sides:
+    where: { domain: [z-, z+] }
+    condition: { type: empty }
+
+mesh:
+  background_cell_size_m: 0.0001
+
+run:
+  iterations: 6000
+  write_interval: 1000
+  convergence: { residual: 1.0e-9, energy_balance_rel: 0.001 }

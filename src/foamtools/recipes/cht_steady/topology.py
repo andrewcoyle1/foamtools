@@ -207,3 +207,18 @@ def orthotropic_regions(cfg: CaseConfig) -> list[str]:
         if isinstance(mat, SolidMaterial) and mat.orthotropic:
             found.append(name)
     return found
+
+
+def two_resistor_sides(cfg: CaseConfig) -> dict[str, tuple[str, str]]:
+    """{zone: (region, "top" | "bottom")} for the face groups that carry a two-resistor
+    component's resistances (0.21.0)."""
+    out: dict[str, tuple[str, str]] = {}
+    for zone, region, group in face_zones(cfg):
+        tr = cfg.regions[region].two_resistor
+        if tr is not None and group in (tr.top, tr.bottom):
+            out[zone] = (region, "top" if group == tr.top else "bottom")
+    return out
+
+
+def two_resistor_regions(cfg: CaseConfig) -> list[str]:
+    return [n for n in cfg.solids() if cfg.regions[n].two_resistor is not None]

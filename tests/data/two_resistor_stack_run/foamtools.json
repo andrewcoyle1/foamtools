@@ -1,0 +1,219 @@
+{
+  "config": {
+    "boundaries": {
+      "cold": {
+        "condition": {
+          "T_K": 300.0,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "y-"
+          ]
+        }
+      },
+      "ends": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "x-",
+            "x+"
+          ]
+        }
+      },
+      "hot": {
+        "condition": {
+          "T_K": 310.0,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "y+"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "z-",
+            "z+"
+          ]
+        }
+      }
+    },
+    "description": "Flow Simulation's two-resistor component: a chip between a board and a lid (both near-isothermal), beside a filler, in a 2D stl case (one cell deep in z). Its top face group reaches the lid through theta_jc, its bottom the board through theta_jb, its side against the filler is adiabatic. Exact solution in analytic.py.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.01,
+          0.003,
+          0.0001
+        ],
+        "min_m": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {}
+    },
+    "interfaces": [],
+    "materials": {
+      "fill": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 1.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      },
+      "junction": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 1000.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      },
+      "plate": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 10000.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.0001,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "two_resistor_stack",
+    "physics": {
+      "ambient": null,
+      "flow": null,
+      "gravity_m_per_s2": null,
+      "radiation": null
+    },
+    "plots": null,
+    "recipe": "cht-steady",
+    "regions": {
+      "board": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "plate",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/board.stl",
+        "two_resistor": null,
+        "type": "solid"
+      },
+      "chip": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": {
+          "bottom": {
+            "emissivity": null,
+            "goal": null,
+            "power_W": null
+          },
+          "top": {
+            "emissivity": null,
+            "goal": null,
+            "power_W": null
+          }
+        },
+        "heat_sources": [
+          {
+            "power_W": 0.008
+          }
+        ],
+        "material": "junction",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/chip.stl",
+        "two_resistor": {
+          "bottom": "bottom",
+          "theta_jb_K_per_W": 1200.0,
+          "theta_jc_K_per_W": 400.0,
+          "top": "top"
+        },
+        "type": "solid"
+      },
+      "filler": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "fill",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/filler.stl",
+        "two_resistor": null,
+        "type": "solid"
+      },
+      "lid": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "plate",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/lid.stl",
+        "two_resistor": null,
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-09,
+        "stop_when_settled": null
+      },
+      "iterations": 6000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 1000
+    }
+  },
+  "config_hash": "d334c7deadf87e2ad0bf8d3b777fe4ba738fff9ccecf54fde0be12a053037128",
+  "foamtools_version": "0.2.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "inputs": {
+    "geometry/board.stl": "58095be1e5cfbb66fdf80beabd99dca71791878ba8c43a4cffaafa924dc78fc2",
+    "geometry/chip.stl": "adb25f53e89525c5ef6c3794d6703f3a68d0bea8a83ce73f745a54f58ede6010",
+    "geometry/filler.stl": "c3ed008e4bb996acb6dcc587805c240643232aa912313454a6dbdc8169c9cebb",
+    "geometry/lid.stl": "90ce66879c1cbbec882cd56530e114a5dd4df2b24d64756cf8787ee099bd48c2"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.21.0"
+  }
+}

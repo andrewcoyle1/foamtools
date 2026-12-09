@@ -36,6 +36,7 @@ namespace Foamtools.SolidWorksAddin
         public SortedDictionary<string, BodyChoice> Bodies = new SortedDictionary<string, BodyChoice>(StringComparer.Ordinal);
         public List<FaceChoice> FaceChoices = new List<FaceChoice>();  // "faces": their own emissivity
         public List<SourceChoice> Sources = new List<SourceChoice>();  // "sources": surface heat sources
+        public List<ComponentChoice> Components = new List<ComponentChoice>();  // "components": two-resistor (0.21.0)
         public List<SurfaceGoalChoice> SurfaceGoals = new List<SurfaceGoalChoice>();  // "surface_goals": goals on faces
         public List<ContactChoice> Contacts = new List<ContactChoice>();
         public double? BackgroundCellSizeM;
@@ -187,6 +188,9 @@ namespace Foamtools.SolidWorksAddin
                     case "sources":
                         foreach (var sc in Obj(v)) if (SourceChoice.From(sc.Key, Obj(sc.Value)) is SourceChoice src) c.Sources.Add(src);
                         break;
+                    case "components":
+                        foreach (var cc in Obj(v)) if (ComponentChoice.From(cc.Key, Obj(cc.Value)) is ComponentChoice comp) c.Components.Add(comp);
+                        break;
                     case "surface_goals":
                         foreach (var gc in Obj(v)) if (SurfaceGoalChoice.From(gc.Key, Obj(gc.Value)) is SurfaceGoalChoice fg) c.SurfaceGoals.Add(fg);
                         break;
@@ -228,6 +232,7 @@ namespace Foamtools.SolidWorksAddin
                 P("faces", FaceChoices.Count == 0 ? null : FaceChoices.Select(x => (object)x.ToJson()).ToList()),
                 P("sources", Sources.Count == 0 ? null : Sources.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("surface_goals", SurfaceGoals.Count == 0 ? null : SurfaceGoals.Select(x => P(x.Name, x.ToJson())).ToList()),
+                P("components", Components.Count == 0 ? null : Components.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("contacts", Contacts.Select(x => (object)x.ToJson()).ToList()),
                 P("background_cell_size_m", BackgroundCellSizeM),
                 P("max_cells", MaxCells),
@@ -522,6 +527,66 @@ namespace Foamtools.SolidWorksAddin
 
         /// <summary>"pad: 3 W", for the tree.</summary>
         public string Text => $"{Name}: {PowerW.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} W";
+    }
+
+    /// <summary>A two-resistor component (Flow Simulation's compact chip model; choices
+    /// `components`; cht-steady 0.21.0): the body is the junction, generating PowerW, reaching
+    /// out only through its top faces (θJC, junction to case) and its bottom faces (θJB,
+    /// junction to board); its other faces are adiabatic.</summary>
+    public sealed class ComponentChoice
+    {
+        public string Name, Body, Note = "";
+        public double ThetaJc, ThetaJb, PowerW;
+        public List<FaceChoice> Top = new List<FaceChoice>(), Bottom = new List<FaceChoice>();  // body, area, point only
+
+        public string Key => Name.ToLowerInvariant();
+        /// <summary>Its junction temperature: the region's maximum (the body's name in the
+        /// config, unless the study renames it).</summary>
+        public string TjOutput(Choices c) => "T_max_" + (c.Bodies.TryGetValue(Body, out BodyChoice bc) && bc.Region != null ? bc.Region : Body);
+
+        static List<FaceChoice> Faces(Dictionary<string, object> d, string key)
+        {
+            var list = new List<FaceChoice>();
+            foreach (object x in Choices.Arr(d.TryGetValue(key, out object v) ? v : null))
+                if (FaceChoice.From(Choices.Obj(x)) is FaceChoice f)
+                {
+                    f.Emissivity = null;
+                    f.Surface = null;
+                    f.Note = "";
+                    list.Add(f);
+                }
+            return list;
+        }
+
+        /// <summary>A component entry, or null if it lacks a body, faces or resistances.</summary>
+        internal static ComponentChoice From(string name, Dictionary<string, object> d)
+        {
+            var c = new ComponentChoice
+            {
+                Name = name, Body = Choices.Str(d, "body"), Note = Choices.Str(d, "note") ?? "",
+                ThetaJc = Choices.Num(d, "theta_jc_K_per_W") ?? 0, ThetaJb = Choices.Num(d, "theta_jb_K_per_W") ?? 0,
+                PowerW = Choices.Num(d, "power_W") ?? 0, Top = Faces(d, "top"), Bottom = Faces(d, "bottom"),
+            };
+            bool ok = SourceChoice.ValidName(name) && !string.IsNullOrEmpty(c.Body) && c.ThetaJc > 0 && c.ThetaJb > 0
+                      && c.Top.Count > 0 && c.Bottom.Count > 0 && c.Top.Concat(c.Bottom).All(f => f.Body == c.Body);
+            return ok ? c : null;
+        }
+
+        internal object ToJson() => new List<KeyValuePair<string, object>>
+        {
+            Choices.P("body", Body),
+            Choices.P("theta_jc_K_per_W", ThetaJc),
+            Choices.P("theta_jb_K_per_W", ThetaJb),
+            Choices.P("power_W", PowerW),
+            Choices.P("top", Top.Select(f => (object)f.ToJson()).ToList()),
+            Choices.P("bottom", Bottom.Select(f => (object)f.ToJson()).ToList()),
+            Choices.P("note", Note.Length > 0 ? Note : null),
+        };
+
+        static string N(double x) => x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>"CPU: chip, 12 W, θJC 0.2, θJB 4 K/W", for the tree.</summary>
+        public string Text => $"{Name}: {Body}, {N(PowerW)} W, θJC {N(ThetaJc)}, θJB {N(ThetaJb)} K/W";
     }
 
     /// <summary>A goal on CAD faces of one body (Flow Simulation's surface goal; choices

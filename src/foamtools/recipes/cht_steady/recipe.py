@@ -73,7 +73,7 @@ from foamtools.recipes.cht_steady.topology import (
 @register
 class ChtSteady(Recipe):
     name = "cht-steady"
-    version = "0.20.0"
+    version = "0.21.0"
     solver = "chtMultiRegionSimpleFoam"
     transient_solver = "chtMultiRegionFoam"  # run.transient
     base_tutorial = "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet"
@@ -120,6 +120,7 @@ class ChtSteady(Recipe):
                     "not on STL surfaces"
                 )
         problems += _orthotropic_problems(cfg)
+        problems += _two_resistor_problems(cfg)
         if face_zones(cfg) and len(cfg.regions) < 2:
             problems.append(
                 "regions: face groups (regions.<solid>.faces) set the faces between two "
@@ -483,4 +484,27 @@ def _orthotropic_problems(cfg: Any) -> list[str]:
                 f"regions.{a}, regions.{b}: two orthotropic solids that may touch aren't "
                 "supported (the heat between them couldn't be reported)"
             )
+    return problems
+
+
+def _two_resistor_problems(cfg: Any) -> list[str]:
+    """0.21.0: two-resistor components. Their top and bottom face groups carry the
+    package's resistances; a contact resistance on the same faces would add to them,
+    and an orthotropic junction isn't the high-conductivity body the model needs."""
+    problems = []
+    for name, region in cfg.regions.items():
+        if region.two_resistor is None:
+            continue
+        where = f"regions.{name}.two_resistor"
+        if cfg.blocks or region.stl is None:
+            problems.append(f"{where}: needs an STL with the top and bottom face groups")
+        mat = cfg.materials[region.material]
+        if getattr(mat, "orthotropic", False):
+            problems.append(f"{where}: the junction is isotropic (a high-k body)")
+        for i in cfg.interfaces:
+            if name in i.between and i.contact is not None:
+                problems.append(
+                    f"interfaces: a contact resistance on {'/'.join(i.between)} would add "
+                    f"to {name}'s theta_jc/theta_jb; leave it out"
+                )
     return problems

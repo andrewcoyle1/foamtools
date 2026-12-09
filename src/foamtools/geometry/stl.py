@@ -417,3 +417,14 @@ def volume(tris: list[Triangle]) -> float:
             + a[2] * (b[0] * c[1] - b[1] * c[0])
         )
     return total / 6.0
+
+
+def area(tris: list[Triangle]) -> float:
+    """Total area of the triangles."""
+    total = 0.0
+    for a, b, c in tris:
+        u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        total += 0.5 * (n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5
+    return total

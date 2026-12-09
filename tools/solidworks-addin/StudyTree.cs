@@ -224,6 +224,7 @@ namespace Foamtools.SolidWorksAddin
             : kind == Item.What.HeatSource ? "heat source" : kind == Item.What.SurfaceSource ? "surface source" : kind == Item.What.Emissivity ? "radiative surface"
             : kind == Item.What.Contact ? "contact resistance" : kind == Item.What.MeshLevel ? "mesh level"
             : kind == Item.What.Domain ? "boundary condition" : kind == Item.What.SurfaceGoal ? "surface goal"
+            : kind == Item.What.TwoResistor ? "two-resistor component"
             : kind == Item.What.WhatIf ? "What If analysis" : "item";
 
         void InsertGoal(GoalKind kind)

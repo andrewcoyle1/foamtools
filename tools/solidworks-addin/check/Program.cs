@@ -297,6 +297,7 @@ static class Program
         CheckDomain(exe, study, facts, given != null);
         CheckSources(exe, study, facts, given != null);
         CheckSurfaceGoals(exe, study, facts, given != null);
+        CheckComponents(exe, study, facts, given != null);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
         Application.EnableVisualStyles();
@@ -1224,6 +1225,77 @@ static class Program
             all.Sources.Add(new SourceChoice { Name = "b", PowerW = 1, Faces = { Face(names[1]) } });
             Expect(Outline.DeleteAll(Outline.Build(all, facts).First(i => i.Kind == Item.What.SurfaceSource), all) == 2 && all.Sources.Count == 0,
                    "Delete all: surface sources");
+        }
+        finally
+        {
+            File.WriteAllBytes(study.ManifestPath, manifestBefore);
+            File.WriteAllText(study.ChoicesPath, choicesBefore);
+            RunSync(exe, study.Apply(), study.Folder);
+        }
+    }
+
+    /// <summary>Section 20: a two-resistor component (choices `components`, cht-steady
+    /// 0.21.0): read back, rendered (junction material, top and bottom groups, theta), in the
+    /// tree, its page, Delete.</summary>
+    static void CheckComponents(string exe, Study study, Facts facts, bool full)
+    {
+        var js = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        byte[] manifestBefore = File.ReadAllBytes(study.ManifestPath);
+        string choicesBefore = File.ReadAllText(study.ChoicesPath);
+        try
+        {
+            var c = Choices.Load(study.ChoicesPath);
+            // a body with no contact resistance (theta takes its place) and not left out
+            string body = facts.Bodies.Select(b => b.Name).First(n => !c.Contacts.Any(x => x.A == n || x.B == n) && !c.Exclude.Contains(n));
+            var m = (Dictionary<string, object>)js.DeserializeObject(Encoding.UTF8.GetString(manifestBefore));
+            double scale = (m.TryGetValue("units", out object u) ? u as string : "m") == "mm" ? 1e-3 : 1.0;
+            var faces = new List<(double Area, double[] Centre)>();
+            foreach (object o in (object[])m["bodies"])
+            {
+                var b = (Dictionary<string, object>)o;
+                if ((b["name"] as string) != body) continue;
+                var tris = ReadStl(Path.Combine(study.ExportDir, (string)b["file"]), scale);
+                b["faces"] = tris.Select(t => (object)new Dictionary<string, object> { ["area_m2"] = Area(t), ["triangles"] = 1 }).ToArray();
+                faces = tris.OrderByDescending(Area).Take(2)
+                            .Select(t => (Area(t), Enumerable.Range(0, 3).Select(i => (t[0][i] + t[1][i] + t[2][i]) / 3).ToArray())).ToList();
+            }
+            File.WriteAllText(study.ManifestPath, js.Serialize(m), new UTF8Encoding(false));
+            FaceChoice Face(int k) => new FaceChoice { Body = body, AreaM2 = faces[k].Area, PointM = faces[k].Centre };
+
+            c.Components.Add(new ComponentChoice { Name = "CPU", Body = body, ThetaJc = 0.5, ThetaJb = 4, PowerW = 12,
+                                                   Top = { Face(0) }, Bottom = { Face(1) }, Note = "PBGA" });
+            c.Save(study.ChoicesPath);
+            var back = Choices.Load(study.ChoicesPath);
+            string json = File.ReadAllText(study.ChoicesPath);
+            Expect(back.ToJson() == c.ToJson() && back.Components.Count == 1 && back.Components[0].ThetaJb == 4
+                   && back.Components[0].Top.Count == 1 && json.Contains("\"components\": {") && json.Contains("\"theta_jc_K_per_W\": 0.5"),
+                   "choices: a two-resistor component read back as written");
+            string bad = Path.Combine(Path.GetTempPath(), "foamtools-check-component.choices.json");
+            File.WriteAllText(bad, json.Replace("\"theta_jb_K_per_W\": 4", "\"theta_jb_K_per_W\": 0"));
+            Expect(Choices.Load(bad).Components.Count == 0, "choices: a component without theta_jb is dropped");
+
+            int code = RunSync(exe, study.Apply(), study.Folder);
+            string yaml = File.ReadAllText(study.Config);
+            string region = c.Bodies.TryGetValue(body, out BodyChoice bc) && bc.Region != null ? bc.Region : body;
+            Expect(code == 0 && yaml.Contains("two_resistor_junction: { phase: solid, k_W_per_mK: 1000")
+                   && yaml.Contains("    material: two_resistor_junction")
+                   && yaml.Contains("      cpu_top: {}   # the top of component cpu: 1 face")
+                   && yaml.Contains("    two_resistor: { theta_jc_K_per_W: 0.5, theta_jb_K_per_W: 4, top: cpu_top, bottom: cpu_bottom }   # component CPU: PBGA")
+                   && yaml.Contains("    heat_sources: [{ power_W: 12 }]"),
+                   $"config: {body} rendered as the component CPU (junction, groups, theta, 12 W)");
+            if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a two-resistor component");
+
+            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.TwoResistor);
+            var item = group.Children.SingleOrDefault();
+            Expect(group.Group && group.Text == "Two-resistor components (12 W)" && item != null
+                   && item.Text == $"CPU: {body}, 12 W, θJC 0.5, θJB 4 K/W" && item.Key == "CPU" && item.Faces.Count == 2
+                   && item.Tip.Contains($"goal T_max_{region}") && item.Tip.EndsWith("PBGA") && item.CanDelete
+                   && Addin.PageOf(item) == Addin.EditPage.TwoResistor && Addin.PageOf(group) == Addin.EditPage.TwoResistor,
+                   "tree: the component by name, body, power and theta; its Tj goal in the tooltip: " + item?.Tip);
+            var fresh = Choices.Load(study.ChoicesPath);
+            Expect(Outline.Delete(item, fresh) && fresh.Components.Count == 0, "tree: Delete drops the component");
+            Expect(Commands.Items.Any(x => x.Name == "Two-resistor component" && x.Callback == "CmdTwoResistor")
+                   && typeof(Addin).GetMethod("CmdTwoResistor") != null, "tab: Two-resistor component, its callback public on the add-in");
         }
         finally
         {

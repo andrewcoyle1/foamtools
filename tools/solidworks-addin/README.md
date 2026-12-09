@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.10.0)
+# foamtools add-in for SOLIDWORKS (0.11.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -47,6 +47,7 @@ deleted one goes to the Recycle Bin.
 | Material | for the picked bodies: the CAD's, the library's, or a new one (k one value, or kx, ky, kz for a board) |
 | Heat source | power per body (W); ticks make the bodies' maximum and mean temperatures goals |
 | Surface source | power on faces (Flow Simulation's surface source): a name, the faces picked (faces only) and the W in all, shared among them by area at the import. The case puts it into the solid's cells beside the faces (cht-steady 0.17.0). In the tree under Surface sources, named with its W; the faces in the tooltip, highlighted on a click |
+| Two-resistor component | a chip as Flow Simulation's two-resistor component (0.11.0; its Tutorial "Specifying Two-Resistor Components", `T_HTML/main/t/7o.html`, and Technical Reference "Two-resistor Components", `TR_HTML/main/t/1x.html`): the package's top face(s) (θJC, junction to case), its bottom face(s) on the board (θJB, junction to board), both K/W from its data sheet, the heat generation rate (W) and a name. Flow Simulation asks for the top face only and takes the opposite one; here both are picked (faces only, of one body). The body becomes the junction, a high-conductivity body (k 1000 W/(m K)) whose other faces are adiabatic (cht-steady 0.21.0). Its junction temperature is the volume goal `T_max_<region>`. A body with a contact resistance is refused (θ takes its place). In the tree under Two-resistor components |
 | Radiative surface | On bodies (all their faces) or single faces, picked in the graphics area. Flow Simulation's list: Blackbody wall (ε 1), Whitebody wall (ε 0), your named surfaces, the default, or a value of your own (saved under a name if given) |
 | Contact resistance | two touching bodies, R in K/W across the contact (the page shows the area found) or m²K/W |
 | Mesh level | snappyHexMesh surface level for the picked bodies (or automatic, from the wall thickness) |
@@ -285,6 +286,12 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 20 (0.11.0): a two-resistor component on a body with no contact resistance (its
+manifest faces made one per triangle, put back after): choices read back, one without
+θJB dropped, the config (junction material, groups `cpu_top`/`cpu_bottom`,
+`two_resistor`, the power), `foamtools check`, the tree's item, page and Delete, the tab's
+command.
 
 `check\` builds a program that checks what doesn't need SOLIDWORKS: quoting and study
 paths; the choices file (0.1 settings carried over, a JSON round trip, unknown keys

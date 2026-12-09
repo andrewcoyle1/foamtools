@@ -8,13 +8,17 @@ from typing import Any
 from foamlib import DimensionSet
 
 from foamtools.config.schema import CaseConfig, SolidMaterial
+from foamtools.geometry.stl import area, read_stl
 from foamtools.recipes.base import RecipeError
 from foamtools.recipes.cht_steady import radiation, template
 from foamtools.recipes.cht_steady.io import dimensions_p, dimensions_T, write_field
 from foamtools.recipes.cht_steady.topology import (
     boundary_regions,
+    face_zones,
     interface_pieces,
     reference_pressure,
+    two_resistor_regions,
+    two_resistor_sides,
 )
 
 
@@ -157,6 +161,18 @@ def write_fields(
         wall(bname, own_wall_T(b.condition) if own else {"type": "zeroGradient"})
 
     contacts = {frozenset(i.between): i.contact.R for i in cfg.interfaces}
+    components = set(two_resistor_regions(cfg))
+    sides = two_resistor_sides(cfg)
+    zones = [zone for zone, _, _ in face_zones(cfg)]
+    areas = {
+        zone: area(read_stl(case_dir / "constant" / "triSurface" / f"{zone}.stl")) for zone in sides
+    }
+
+    def adiabatic() -> dict[str, Any]:
+        if fluid and radiating:
+            return radiation.adiabatic_wall_T(T0)  # gives back the radiation it absorbs
+        return {"type": "zeroGradient"}
+
     for (owner, _face), nbr in sorted(neighbours.items()):
         if owner != region:
             continue
@@ -177,9 +193,19 @@ def write_fields(
             bc["thicknessLayers"] = [R]
             bc["kappaLayers"] = [1.0]
         bc["value"] = T0
-        wall(f"{region}_to_{nbr}", bc)
-        for piece in interface_pieces(cfg, region, nbr):  # face groups (0.16.0)
-            wall(piece, dict(bc))
+        # 0.21.0: a two-resistor component touches its neighbours only through its top
+        # and bottom face groups, each a layer of the package's resistance (theta x the
+        # group's area, per m2); every other face of it is adiabatic, on both sides.
+        component = region in components or nbr in components
+        wall(f"{region}_to_{nbr}", adiabatic() if component else bc)
+        for zone, piece in zip(zones, interface_pieces(cfg, region, nbr), strict=True):
+            side = sides.get(zone)
+            if side is not None and side[0] in (region, nbr):
+                tr = cfg.regions[side[0]].two_resistor
+                theta = tr.theta_jc_K_per_W if side[1] == "top" else tr.theta_jb_K_per_W  # type: ignore[union-attr]
+                wall(piece, {**bc, "thicknessLayers": [theta * areas[zone]], "kappaLayers": [1.0]})
+            else:
+                wall(piece, adiabatic() if component else dict(bc))
 
     # stl mode (0.10.1): snappyHexMesh names a patch after each STL solid for any of its
     # surface faces that end up with cells of one other region on both sides (a sliver

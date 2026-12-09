@@ -1,0 +1,11 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Q_<patch> outputs are positive INTO their region; interface outputs cover the
+# face-group patches of that interface (cht-steady 0.16.0).
+Tj_max: T_max_chip
+Tj_mean: T_mean_chip
+T_mean_filler: T_mean_filler
+Q_top: -Q_chip_to_lid
+Q_bottom: -Q_chip_to_board
+Q_side: -Q_chip_to_filler
+Q_in_top: Q_hot
+Q_out_bottom: -Q_cold
