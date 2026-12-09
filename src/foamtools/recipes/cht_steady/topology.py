@@ -149,6 +149,18 @@ def face_zones(cfg: CaseConfig) -> list[tuple[str, str, str]]:
     ]
 
 
+def cooled_zones(cfg: CaseConfig) -> dict[str, tuple[str, float, float]]:
+    """{zone: (solid, h, T_ambient)} for every face group with a heat transfer
+    coefficient (0.22.0). Its patches on the solid's side lose heat to the outside
+    fluid; the other side of each is adiabatic."""
+    found = {}
+    for zone, region, group in face_zones(cfg):
+        g = cfg.regions[region].faces[group]  # type: ignore[index]
+        if g.h_W_per_m2K is not None:
+            found[zone] = (region, g.h_W_per_m2K, g.T_ambient_K)
+    return found
+
+
 def face_sources(cfg: CaseConfig) -> list[tuple[str, str, float]]:
     """(zone, region, power_W) for every face group with a surface heat source (0.17.0).
 

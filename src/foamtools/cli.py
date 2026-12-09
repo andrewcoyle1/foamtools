@@ -879,7 +879,7 @@ def _write_draft(src, out, bodies, config: Path, gravity: str, ambient_degc: flo
     _forget_stale_stls(out, {b.name for b in bodies})
     c = picked or Choices(gravity=gravity, ambient_degC=ambient_degc)
     groups, lost, face_warnings = {}, [], []
-    if c.faces or c.sources or c.surface_goals or c.components:  # chosen faces: groups
+    if c.faces or c.sources or c.surface_goals or c.components or c.outer_walls:
         from foamtools.geometry.faces import grouped, match
         from foamtools.geometry.stl import write_stl_groups
 
@@ -891,6 +891,7 @@ def _write_draft(src, out, bodies, config: Path, gravity: str, ambient_degc: flo
             dict(c.sources),
             dict(c.surface_goals),
             dict(c.components),
+            dict(c.outer_walls),
         )
         for b in bodies:
             if b.name in groups:

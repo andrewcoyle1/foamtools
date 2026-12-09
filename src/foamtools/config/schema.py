@@ -159,6 +159,23 @@ class FaceGroup(Strict):
     # a surface goal (0.18.0, Flow Simulation's goals on faces): reports T_mean_<goal>,
     # T_max_<goal> and Q_<goal> over every group of this solid with that goal
     goal: Identifier | None = None
+    # a heat transfer coefficient (0.22.0, Flow Simulation's outer wall with a heat
+    # transfer coefficient): these faces lose heat to an outside fluid at T_ambient_K,
+    # q = h (T - T_ambient), and nothing to what they touch in the model (adiabatic on
+    # the other side)
+    h_W_per_m2K: PositiveFloat | None = None
+    T_ambient_K: PositiveFloat | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _temp(cls, data: Any) -> Any:
+        return normalise_temperature(data, "T_ambient", required=False)
+
+    @model_validator(mode="after")
+    def _h_and_T(self) -> FaceGroup:
+        if (self.h_W_per_m2K is None) != (self.T_ambient_K is None):
+            raise ValueError("h_W_per_m2K and T_ambient_K go together (the outside fluid's)")
+        return self
 
 
 class TwoResistor(Strict):
@@ -212,6 +229,12 @@ class Region(Strict):
             raise ValueError(
                 f"two_resistor: face group(s) {', '.join(missing)} not in this region's "
                 "faces; list them there (e.g. faces: {top: {}, bottom: {}})"
+            )
+        cooled = [g for g in (tr.top, tr.bottom) if self.faces[g].h_W_per_m2K is not None]  # type: ignore[index]
+        if cooled:
+            raise ValueError(
+                f"faces.{cooled[0]}.h_W_per_m2K: the component's {cooled[0]} faces carry "
+                "its theta; a heat transfer coefficient there would replace it"
             )
         return self
 
@@ -807,7 +830,7 @@ class CaseConfig(Strict):
                 if self.blocks:
                     errors.append(f"{key}.where: domain faces are for stl mode; use region")
                     continue
-                if ctype in SOLID_ONLY:
+                if ctype in SOLID_ONLY and ctype != "convective":  # convective: 0.22.0
                     errors.append(f"{key}.condition: {ctype} can't go on a domain face")
                 if ctype == "empty":
                     for f in b.where.domain:

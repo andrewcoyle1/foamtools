@@ -38,6 +38,9 @@ class Group:
     goal: str | None = None  # the surface goal these faces are in (its config key)
     component: str | None = None  # a two-resistor component's top or bottom faces:
     side: str | None = None  # its name (lower case) and "top" or "bottom" (0.21.0)
+    outer: str | None = None  # an outer wall (choices outer_walls), its name, h and T
+    h_W_per_m2K: float | None = None
+    T_degC: float | None = None
 
 
 @dataclass
@@ -55,6 +58,7 @@ class Unmatched:
     power_W: float = 0.0
     component: str | None = None  # a component's top or bottom face: its name and side
     side: str | None = None
+    outer: str | None = None  # an outer wall's face: its name
 
 
 def point_triangle_distance(p: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -149,7 +153,7 @@ def _find(choice, body, arrays: dict, tris: dict) -> tuple[int | None, str]:
 
 def match(faces_chosen, bodies, tris: dict[str, list], surfaces: dict[str, float],
           sources: dict | None = None, goals: dict | None = None,
-          components: dict | None = None):  # fmt: skip
+          components: dict | None = None, outer: dict | None = None):  # fmt: skip
     """({body: BodyGroups}, [Unmatched], warnings) for the chosen faces (choices
     ``faces``: emissivities) and the faces of the surface heat sources (choices
     ``sources``) among the imported ``bodies`` (importer.Body, with ``faces`` from the
@@ -161,7 +165,10 @@ def match(faces_chosen, bodies, tris: dict[str, list], surfaces: dict[str, float
     that isn't found only makes the goal smaller: a warning. The top and bottom faces of a
     two-resistor component (choices ``components``) are groups ``<component>_top`` and
     ``<component>_bottom``, whatever else was chosen on them (their resistances are the
-    package's; an emissivity, source or goal there is dropped with a warning)."""
+    package's; an emissivity, source or goal there is dropped with a warning). The faces of
+    an outer wall (choices ``outer_walls``: a heat transfer coefficient) are grouped by it
+    too (``..._<wall>``); one not found is TODO; on a component's top or bottom it is
+    dropped with a warning."""
     by_name = {b.name: b for b in bodies}
     unmatched: list[Unmatched] = []
     warnings: list[str] = []
@@ -224,6 +231,22 @@ def match(faces_chosen, bodies, tris: dict[str, list], surfaces: dict[str, float
                     f"choices: surface_goals.{gname_}.faces.{j}: a face of {body.name} already "
                     f"in the goal {in_goal[body.name, k]}; it stays there (a face is in one goal)"
                 )
+    cooled: dict[tuple[str, int], str] = {}  # face -> outer wall name
+    for wname, wall in (outer or {}).items():
+        for j, ref in enumerate(wall.faces):
+            body = by_name.get(ref.body)
+            k, why = (
+                (None, "its body isn't imported")
+                if body is None
+                else _find(ref, body, arrays, tris)
+            )
+            if k is None:
+                unmatched.append(Unmatched(ref.body, ref, why, outer=wname))
+            elif cooled.setdefault((body.name, k), wname) != wname:
+                warnings.append(
+                    f"choices: outer_walls.{wname}.faces.{j}: a face of {body.name} already in "
+                    f"outer_walls.{cooled[body.name, k]}; it stays there"
+                )
     role: dict[tuple[str, int], tuple[str, str]] = {}  # face -> (component, side)
     for cname, comp in (components or {}).items():
         key_ = cname.lower()
@@ -245,7 +268,7 @@ def match(faces_chosen, bodies, tris: dict[str, list], surfaces: dict[str, float
                         "stays there"
                     )
                 for what, table in (("emissivity", radiative), ("source", heated),
-                                    ("goal", in_goal)):  # fmt: skip
+                                    ("goal", in_goal), ("outer wall", cooled)):  # fmt: skip
                     if table.pop((body.name, k), None) is not None:
                         warnings.append(
                             f"choices: components.{cname}.{side}.{j}: the {what} chosen on "
@@ -256,15 +279,16 @@ def match(faces_chosen, bodies, tris: dict[str, list], surfaces: dict[str, float
     # source source_1), and two settings under one name would share one group's faces
     names: dict[tuple, str] = {}
     taken: set[str] = set()
-    for key in sorted({*radiative, *heated, *in_goal, *role}):
+    for key in sorted({*radiative, *heated, *in_goal, *role, *cooled}):
         name_, k = key
         rad, heat, goal_ = radiative.get(key), heated.get(key), in_goal.get(key)
-        comp = role.get(key)
-        setting = ("component", *comp) if comp else (rad, heat[0] if heat else None, goal_)
+        comp, wall_ = role.get(key), cooled.get(key)
+        setting = ("component", *comp) if comp else (rad, heat[0] if heat else None, goal_, wall_)
         gname = names.get(setting)
         if gname is None:
             parts = ([rad[0]] if rad else []) + ([source_name(heat[0])] if heat else [])
             parts += [goal_] if goal_ else []
+            parts += [re.sub(r"[^a-z0-9]+", "_", wall_.lower()).strip("_")] if wall_ else []
             parts = [f"{comp[0]}_{comp[1]}"] if comp else parts
             gname = base = "_".join(parts)
             n = 2
@@ -280,6 +304,9 @@ def match(faces_chosen, bodies, tris: dict[str, list], surfaces: dict[str, float
                       source=heat[0] if heat else None, goal=goal_,
                       component=comp[0] if comp else None,
                       side=comp[1] if comp else None)  # fmt: skip
+            if wall_ and not comp:
+                w = outer[wall_]  # type: ignore[index]
+                g.outer, g.h_W_per_m2K, g.T_degC = wall_, w.h_W_per_m2K, w.T_degC
             bg.groups.append(g)
         g.faces += 1
         if heat:

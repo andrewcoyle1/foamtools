@@ -26,6 +26,7 @@ with a message, what it can't build yet:
 | stl mode: solids without an STL (`point_inside_m`; 0.10.0), `mesh.max_cells` (0.10.0) | refinement levels on a solid without an STL |
 | stl mode: sealed fluids (`sealed: true`, air enclosed by STL bodies; 0.14.0) | |
 | stl mode: face groups with their own `emissivity` (`regions.<solid>.faces`; 0.16.0), surface heat sources (`power_W`; 0.17.0) and surface goals (`goal`; 0.18.0) | face groups from a binary STL |
+| stl mode: heat transfer coefficients on domain faces (`convective`, fluids and solids) and on face groups (`h_W_per_m2K`, `T_ambient_K`; 0.22.0) | `convective` domain faces with radiation in the air; a face group's h on an orthotropic solid or on a two-resistor component's top/bottom |
 | stl mode: two-resistor components (`regions.<solid>.two_resistor`; 0.21.0) | in blocks mode; with a contact resistance on the component; an orthotropic junction |
 | cut plots: `plots.planes` (temperature on fixed planes, written at the end of the run; 0.19.0) | other fields; planes not along an axis |
 
@@ -180,6 +181,7 @@ regions:
       top: { emissivity: 0.12 }        # `solid top` in the STL; other faces: emissivity
       pad: { power_W: 3, goal: pad }   # a surface heat source on `solid pad` (0.17.0),
                                        # and a goal on its faces (0.18.0)
+      base: { h_W_per_m2K: 500, T_ambient_K: 300 }   # cooled from outside (0.22.0)
     two_resistor:                      # stl mode, solids: Flow Simulation's two-resistor
       theta_jc_K_per_W: 0.5            # component (0.21.0): junction to case, via `top`
       theta_jb_K_per_W: 4.0            # junction to board, via `bottom`
@@ -235,6 +237,14 @@ regions:
   that read alike are rejected. Outputs keep their names (`T_<a>_to_<b>`,
   `Q_<a>_to_<b>` include the groups' faces). `foamtools geometry import --choices`
   writes such STLs from CAD faces.
+- **Heat transfer coefficients on face groups** (`h_W_per_m2K` with `T_ambient_K` or
+  `T_ambient_degC`, stl mode; 0.22.0): Flow Simulation's outer wall with a heat transfer
+  coefficient. The group's faces lose q = h (T − T_ambient) to an outside fluid (a cold
+  plate, a liquid loop, a chassis) and touch nothing in the model: the region on their
+  other side sees an adiabatic face. The heat lost is reported as `Q_<solid>_<group>`
+  (into the solid: negative) and counted in the energy balance as a boundary's; the
+  faces' mean temperature as `T_<solid>_<group>`. Not on an orthotropic solid, nor on a
+  two-resistor component's top or bottom.
 - **Two-resistor components** (`two_resistor`, stl mode, solids with face groups;
   0.21.0): Flow Simulation's compact model of a small package (Technical Reference,
   "Two-resistor Components"). The region is the junction: a high-conductivity body
@@ -294,13 +304,14 @@ Conditions (`cht-steady`; see the table at the top for what's built):
 | `adiabatic` | solid or fluid wall | none |
 | `fixed_temperature` | solid or fluid wall | `T_K` or `T_degC` |
 | `heat_flux` | solid wall (blocks mode) | `q_W_per_m2` |
-| `convective` | solid wall (blocks mode) | `h_W_per_m2K`, `T_ambient_K`/`_degC`, optional `emissivity` |
+| `convective` | solid wall (blocks mode); stl domain face (0.22.0: every region touching it, fluids included) | `h_W_per_m2K`, `T_ambient_K`/`_degC`, optional `emissivity` (radiation to the ambient temperature) |
 | `open` | fluid face (blocks region face, stl domain face) | still ambient air at `physics.ambient`: lets air in at its temperature and out, at the ambient hydrostatic pressure; the air inside starts at that pressure (0.12.1). On a solid's piece of an stl domain face: adiabatic. Reports `m_<name>` (kg/s out), `H_<name>` (heat carried in) |
 | `wall` | fluid domain face | no-slip; adiabatic unless a temperature is given (`T_K`/`T_degC`); `emissivity` (required with radiation; an adiabatic wall then gives back by conduction what it absorbs, 0.13.0) |
 | `empty` | blocks faces; stl domain faces of a one-cell-thick axis | makes the case 1D/2D |
 
 In stl mode a domain-face condition applies to every region that touches the face;
-`heat_flux` and `convective` can't go on domain faces or surfaces yet.
+`heat_flux` can't go on domain faces, and neither `heat_flux` nor `convective` on
+surfaces, yet. A `convective` domain face isn't supported with radiation in the air yet.
 
 ## Physics (`cht-steady`)
 

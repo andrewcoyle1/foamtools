@@ -9,6 +9,7 @@ from foamtools.recipes.base import Output
 from foamtools.recipes.cht_steady import radiation
 from foamtools.recipes.cht_steady.topology import (
     boundary_region,
+    cooled_zones,
     interface_pieces,
     open_boundaries,
     orthotropic_regions,
@@ -42,10 +43,17 @@ def outputs(cfg: CaseConfig) -> list[Output]:
             )  # fmt: skip
     patches = patch_outputs(cfg)
 
+    cooled = cooled_zones(cfg)
+
     def pieces(region: str, patch: str) -> tuple[str, ...]:
-        """An interface's face-group patches (0.16.0), which its outputs include."""
+        """An interface's face-group patches (0.16.0), which its outputs include; not,
+        on its own side, a group with a heat transfer coefficient (0.22.0: those faces
+        touch the outside fluid, not the neighbour; reported as Q_<zone>)."""
         nbr = patch[len(region) + 4 :] if patch.startswith(f"{region}_to_") else None
-        return tuple(interface_pieces(cfg, region, nbr)) if nbr in cfg.regions else ()
+        if nbr not in cfg.regions:
+            return ()
+        mine = {f"{z}_{region}_to_{nbr}" for z, (r, _, _) in cooled.items() if r == region}
+        return tuple(p for p in interface_pieces(cfg, region, nbr) if p not in mine)
 
     for name, patch, region, optional in patches:
         outs.append(
@@ -122,6 +130,21 @@ def outputs(cfg: CaseConfig) -> list[Output]:
                        f"**/Q_{region}/**/wallHeatFlux.dat", "integral",
                        region=region, patch=first, optional=True, pieces=rest)
             )  # fmt: skip
+    # 0.22.0: face groups with a heat transfer coefficient: the heat into the solid
+    # through them (negative: lost to the outside fluid), counted in the energy balance
+    # as a boundary's, and their area-mean T. Optional (a group may have no mesh faces
+    # on some neighbour); a group that has none at all carries 0 W.
+    for zone, (region, _, _) in cooled.items():
+        sides = [f"{zone}_{region}_to_{n}" for n in cfg.regions if n != region]
+        outs += [
+            Output(f"T_{zone}", "temperature", "K", f"T_{zone}",
+                   f"**/T_{zone}/**/surfaceFieldValue.dat", "areaAverage(T)",
+                   region=region, patch=sides[0], optional=True, pieces=tuple(sides[1:])),
+            Output(f"Q_{zone}", "heat_flow", "W", f"Q_{region}",
+                   f"**/Q_{region}/**/wallHeatFlux.dat", "integral",
+                   region=region, patch=sides[0], optional=True, missing_value=0.0,
+                   pieces=tuple(sides[1:])),
+        ]  # fmt: skip
     # stl mode: each region's meshed volume, from its checkMesh log, so a part that
     # lost volume in meshing (rounded edges, a thin fin dropped) shows.
     if not cfg.blocks:
@@ -312,8 +335,15 @@ def settle_spec(cfg: CaseConfig, outs: list[Output]) -> str:
         f"window {cfg.run.write_every}",
         "# file  patch  column  limit  [mean] [optional]",
     ]
+    cooled = {f"Q_{zone}" for zone in cooled_zones(cfg)}
     for o in outs:
         if not o.function_object or _constant(cfg, o):
+            continue
+        if o.name in cooled:  # 0.22.0: heat lost through a face group, one row per patch
+            assert o.region is not None and o.patch is not None
+            folder = f"postProcessing/{o.region}/{o.function_object}/0"
+            lines += [f"{folder}/wallHeatFlux.dat {p} 5 {settled.Q_W:g} optional"
+                      for p in (o.patch, *o.pieces)]  # fmt: skip
             continue
         if o.optional and o.patch not in cfg.boundaries:
             continue  # an stl interface

@@ -772,6 +772,10 @@ def render(
             if g.goal is not None:
                 settings.append(f"goal: {g.goal}")
                 what.append(f"goal {g.goal}")
+            if g.outer is not None:
+                settings.append(f"h_W_per_m2K: {_num(g.h_W_per_m2K)}, "
+                                f"T_ambient_degC: {_num(g.T_degC)}")  # fmt: skip
+                what.append(f"outer wall {g.outer}")
             if not settings:
                 continue
             n = f"{g.faces} face" + ("s" if g.faces != 1 else "")
@@ -782,7 +786,10 @@ def render(
             where = f"{1e6 * ch.area_m2:.4g} mm2 near {_vec(np.round(ch.point_m, 5))} m"
             if u.component is not None:
                 continue  # two_resistor's top or bottom: TODO there
-            if u.source is not None:
+            if u.outer is not None:
+                setting = f"outer wall {u.outer}"
+                todo_line = "{ h_W_per_m2K: TODO, T_ambient_degC: TODO }"
+            elif u.source is not None:
                 setting = f"source {u.source}, {_num(u.power_W)} W of it"
                 todo_line = "{ power_W: TODO }"
             elif not c.radiation:
@@ -961,13 +968,18 @@ def render(
     for f in walls:  # chosen per face: a still wall where the domain is
         b = c.boundaries[f]  # type: ignore[index]
         wall = "type: wall"
-        if b.T_degC is not None:
+        if b.h_W_per_m2K is not None:  # Flow Simulation's outer wall (cht-steady 0.22.0)
+            wall = (f"type: convective, h_W_per_m2K: {_num(b.h_W_per_m2K)}, "
+                    f"T_ambient_degC: {_num(b.T_degC)}")  # fmt: skip
+        elif b.T_degC is not None:
             wall += f", T_degC: {_num(b.T_degC)}"
-        if c.radiation:
+        if c.radiation:  # (not with h: the choices refuse it)
             e = b.emissivity if b.emissivity is not None else c.default_emissivity
             wall += f", emissivity: {_num(e) if e is not None else 'TODO'}"
             todo += e is None
         what = "adiabatic" if b.T_degC is None else f"at {_num(b.T_degC)} degC"
+        if b.h_W_per_m2K is not None:
+            what = f"cooled by h {_num(b.h_W_per_m2K)} W/(m2 K) to {_num(b.T_degC)} degC"
         out += [
             f"  {wall_name(f)}:   # chosen: a still wall, {what}"
             + (f" ({b.note})" if b.note else ""),

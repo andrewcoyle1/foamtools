@@ -1,0 +1,17 @@
+# How each quantity in expected.yaml is measured from the case's outputs.
+# Q_<patch> outputs are positive INTO their region; stl domain faces are reported per
+# region (<boundary>_<region>) and in all (<boundary>); Q_<solid>_<group> is the heat
+# into the solid through a face group with a heat transfer coefficient (0.22.0).
+T_mean_slab: T_mean_slab
+T_max_slab: T_max_slab
+T_mean_cap: T_mean_cap
+T_max_cap: T_max_cap
+T_mean_air: T_mean_air
+T_cooled: T_slab_cooled
+T_bottom: T_bottom_air
+T_top: T_top_cap
+Q_up: -Q_slab_cooled
+Q_down: -Q_slab_to_air
+Q_bottom: -Q_bottom
+Q_top: -Q_top
+Q_cap_slab: Q_cap_to_slab

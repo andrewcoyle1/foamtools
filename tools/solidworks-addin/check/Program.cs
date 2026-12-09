@@ -298,6 +298,7 @@ static class Program
         CheckSources(exe, study, facts, given != null);
         CheckSurfaceGoals(exe, study, facts, given != null);
         CheckComponents(exe, study, facts, given != null);
+        CheckOuterWalls(exe, study, facts, given != null);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
         Application.EnableVisualStyles();
@@ -1296,6 +1297,86 @@ static class Program
             Expect(Outline.Delete(item, fresh) && fresh.Components.Count == 0, "tree: Delete drops the component");
             Expect(Commands.Items.Any(x => x.Name == "Two-resistor component" && x.Callback == "CmdTwoResistor")
                    && typeof(Addin).GetMethod("CmdTwoResistor") != null, "tab: Two-resistor component, its callback public on the add-in");
+        }
+        finally
+        {
+            File.WriteAllBytes(study.ManifestPath, manifestBefore);
+            File.WriteAllText(study.ChoicesPath, choicesBefore);
+            RunSync(exe, study.Apply(), study.Folder);
+        }
+    }
+
+    /// <summary>Section 21: outer walls with a heat transfer coefficient (choices `outer_walls`
+    /// and a domain face's h, cht-steady 0.22.0): read back, rendered as a face group's h and
+    /// T, `check`, the tree's item, page and Delete, the Domain page's kind and colour.</summary>
+    static void CheckOuterWalls(string exe, Study study, Facts facts, bool full)
+    {
+        var js = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        byte[] manifestBefore = File.ReadAllBytes(study.ManifestPath);
+        string choicesBefore = File.ReadAllText(study.ChoicesPath);
+        try
+        {
+            var c = Choices.Load(study.ChoicesPath);
+            // an isotropic body, not left out, not a component (an h there can't be reported)
+            string body = facts.Bodies.Select(b => b.Name).First(n => !c.Exclude.Contains(n) && !c.Components.Any(k => k.Body == n)
+                && !(c.Bodies.TryGetValue(n, out BodyChoice bc) && bc.Material != null
+                     && c.Materials.TryGetValue(bc.Material, out MaterialChoice mat) && mat.Orthotropic));
+            var m = (Dictionary<string, object>)js.DeserializeObject(Encoding.UTF8.GetString(manifestBefore));
+            double scale = (m.TryGetValue("units", out object u) ? u as string : "m") == "mm" ? 1e-3 : 1.0;
+            (double Area, double[] Centre) face = (0, null);
+            foreach (object o in (object[])m["bodies"])
+            {
+                var b = (Dictionary<string, object>)o;
+                if ((b["name"] as string) != body) continue;
+                var tris = ReadStl(Path.Combine(study.ExportDir, (string)b["file"]), scale);
+                b["faces"] = tris.Select(t => (object)new Dictionary<string, object> { ["area_m2"] = Area(t), ["triangles"] = 1 }).ToArray();
+                var big = tris.OrderByDescending(Area).First();
+                face = (Area(big), Enumerable.Range(0, 3).Select(i => (big[0][i] + big[1][i] + big[2][i]) / 3).ToArray());
+            }
+            File.WriteAllText(study.ManifestPath, js.Serialize(m), new UTF8Encoding(false));
+
+            c.OuterWalls.Add(new OuterWallChoice { Name = "Cooler", HWPerM2K = 500, TDegC = 30,
+                                                   Faces = { new FaceChoice { Body = body, AreaM2 = face.Area, PointM = face.Centre } }, Note = "a cold plate" });
+            c.Save(study.ChoicesPath);
+            var back = Choices.Load(study.ChoicesPath);
+            string json = File.ReadAllText(study.ChoicesPath);
+            Expect(back.ToJson() == c.ToJson() && back.OuterWalls.Count == 1 && back.OuterWalls[0].HWPerM2K == 500
+                   && back.OuterWalls[0].Key == "cooler" && json.Contains("\"outer_walls\": {") && json.Contains("\"Cooler\": {"),
+                   "choices: an outer wall read back as written");
+            string bad = Path.Combine(Path.GetTempPath(), "foamtools-check-outer.choices.json");
+            File.WriteAllText(bad, json.Replace("\"h_W_per_m2K\": 500", "\"h_W_per_m2K\": 0"));
+            Expect(Choices.Load(bad).OuterWalls.Count == 0, "choices: an outer wall without h is dropped");
+
+            int code = RunSync(exe, study.Apply(), study.Folder);
+            string yaml = File.ReadAllText(study.Config);
+            var hit = System.Text.RegularExpressions.Regex.Match(yaml,
+                @"\n      ([a-z0-9_]*cooler): \{ [^}\n]*h_W_per_m2K: 500, T_ambient_degC: 30 \}   # [^\n]*outer wall Cooler: 1 face");
+            Expect(code == 0 && hit.Success, $"config: {body}'s face rendered as a group with h 500 to 30 degC: {hit.Groups[1].Value}");
+            if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with an outer wall");
+
+            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.OuterWall);
+            var item = group.Children.SingleOrDefault();
+            Expect(group.Group && group.Text == "Outer walls (1)" && item != null && item.Text == "Cooler: h 500 W/m²/K, 30 °C"
+                   && item.Key == "Cooler" && item.Faces.Count == 1 && item.Tip.Contains("Q_<region>_…cooler") && item.Tip.EndsWith("a cold plate")
+                   && item.CanDelete && Addin.PageOf(item) == Addin.EditPage.OuterWall && Addin.PageOf(group) == Addin.EditPage.OuterWall,
+                   "tree: the outer wall by name, h and T; its output in the tooltip: " + item?.Tip);
+            var fresh = Choices.Load(study.ChoicesPath);
+            Expect(Outline.Delete(item, fresh) && fresh.OuterWalls.Count == 0, "tree: Delete drops the outer wall");
+            Expect(Commands.Items.Any(x => x.Name == "Outer wall" && x.Callback == "CmdOuterWall")
+                   && typeof(Addin).GetMethod("CmdOuterWall") != null, "tab: Outer wall, its callback public on the add-in");
+
+            // a domain face's h (not rendered here: the study may have radiation, which refuses it)
+            var dom = Choices.Load(study.ChoicesPath);
+            dom.Boundaries["x+"] = new BoundaryChoice { Type = "wall", TDegC = 20, HWPerM2K = 15 };
+            string domPath = Path.Combine(Path.GetTempPath(), "foamtools-check-domain-h.choices.json");
+            dom.Save(domPath);
+            var dback = Choices.Load(domPath);
+            Expect(dback.Boundaries["x+"].HWPerM2K == 15 && dback.Boundaries["x+"].Text == "outer wall, h 15 W/m²/K, 20 °C"
+                   && File.ReadAllText(domPath).Contains("\"h_W_per_m2K\": 15")
+                   && DomainPage.Kinds[4].StartsWith("Outer wall") && DomainView.Look("outer")[1] > 0.6,
+                   "domain: a face's h read back; the page's Outer wall kind, drawn teal");
+            File.WriteAllText(domPath, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(domPath), "\"T_degC\": 20,\\s*", ""));
+            Expect(Choices.Load(domPath).Boundaries["x+"].HWPerM2K == null, "domain: an h without the fluid's temperature is dropped");
         }
         finally
         {

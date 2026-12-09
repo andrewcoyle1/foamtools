@@ -9,7 +9,8 @@ namespace Foamtools.SolidWorksAddin
     /// <summary>
     /// The computational domain drawn in the graphics area while its page is open: each
     /// face a thin see-through slab coloured by its condition (open: blue; adiabatic wall:
-    /// grey; wall at a temperature: orange; mounting face, at the bodies: dark grey). The
+    /// grey; wall at a temperature: orange; outer wall with h: teal; mounting face, at the
+    /// bodies: dark grey). The
     /// slabs are temporary bodies: shown, never added to the part, so it isn't changed.
     ///
     /// API (checked in the installed interop 34.4.1.1011 and help): ISldWorks.GetModeler;
@@ -46,6 +47,7 @@ namespace Foamtools.SolidWorksAddin
                 case "mounting": return new[] { 0.35, 0.35, 0.35, 0.3 };
                 case "wall": return new[] { 0.6, 0.6, 0.6, 0.55 };
                 case "temperature": return new[] { 1.0, 0.55, 0.1, 0.5 };
+                case "outer": return new[] { 0.1, 0.7, 0.6, 0.5 };  // outer wall, h (0.11.0): teal
                 default: return new[] { 0.45, 0.7, 1.0, 0.8 };  // open
             }
         }

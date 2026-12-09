@@ -37,6 +37,7 @@ namespace Foamtools.SolidWorksAddin
         public List<FaceChoice> FaceChoices = new List<FaceChoice>();  // "faces": their own emissivity
         public List<SourceChoice> Sources = new List<SourceChoice>();  // "sources": surface heat sources
         public List<ComponentChoice> Components = new List<ComponentChoice>();  // "components": two-resistor (0.21.0)
+        public List<OuterWallChoice> OuterWalls = new List<OuterWallChoice>();  // "outer_walls": h on faces (0.22.0)
         public List<SurfaceGoalChoice> SurfaceGoals = new List<SurfaceGoalChoice>();  // "surface_goals": goals on faces
         public List<ContactChoice> Contacts = new List<ContactChoice>();
         public double? BackgroundCellSizeM;
@@ -191,6 +192,9 @@ namespace Foamtools.SolidWorksAddin
                     case "components":
                         foreach (var cc in Obj(v)) if (ComponentChoice.From(cc.Key, Obj(cc.Value)) is ComponentChoice comp) c.Components.Add(comp);
                         break;
+                    case "outer_walls":
+                        foreach (var ow in Obj(v)) if (OuterWallChoice.From(ow.Key, Obj(ow.Value)) is OuterWallChoice wall) c.OuterWalls.Add(wall);
+                        break;
                     case "surface_goals":
                         foreach (var gc in Obj(v)) if (SurfaceGoalChoice.From(gc.Key, Obj(gc.Value)) is SurfaceGoalChoice fg) c.SurfaceGoals.Add(fg);
                         break;
@@ -233,6 +237,7 @@ namespace Foamtools.SolidWorksAddin
                 P("sources", Sources.Count == 0 ? null : Sources.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("surface_goals", SurfaceGoals.Count == 0 ? null : SurfaceGoals.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("components", Components.Count == 0 ? null : Components.Select(x => P(x.Name, x.ToJson())).ToList()),
+                P("outer_walls", OuterWalls.Count == 0 ? null : OuterWalls.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("contacts", Contacts.Select(x => (object)x.ToJson()).ToList()),
                 P("background_cell_size_m", BackgroundCellSizeM),
                 P("max_cells", MaxCells),
@@ -414,17 +419,20 @@ namespace Foamtools.SolidWorksAddin
         public string Type = "open";  // open, wall
         public double? TDegC;         // wall: null is adiabatic
         public double? Emissivity;    // wall, with radiation: null is the default
+        public double? HWPerM2K;      // wall: a heat transfer coefficient to an external fluid at TDegC (0.22.0)
         public string Note = "";
 
         internal static BoundaryChoice From(Dictionary<string, object> d)
         {
             string t = Choices.Str(d, "type");
             if (t != "open" && t != "wall") return null;
-            return new BoundaryChoice
+            var b = new BoundaryChoice
             {
                 Type = t, TDegC = Choices.Num(d, "T_degC"), Emissivity = Choices.Num(d, "emissivity"),
-                Note = Choices.Str(d, "note") ?? "",
+                HWPerM2K = Choices.Num(d, "h_W_per_m2K"), Note = Choices.Str(d, "note") ?? "",
             };
+            if (!(b.HWPerM2K > 0) || b.TDegC == null) b.HWPerM2K = null;  // the import needs both
+            return b;
         }
 
         internal List<KeyValuePair<string, object>> ToJson() => new List<KeyValuePair<string, object>>
@@ -432,11 +440,14 @@ namespace Foamtools.SolidWorksAddin
             Choices.P("type", Type),
             Choices.P("T_degC", Type == "wall" ? TDegC : null),
             Choices.P("emissivity", Type == "wall" ? Emissivity : null),
+            Choices.P("h_W_per_m2K", Type == "wall" ? HWPerM2K : null),
             Choices.P("note", Note.Length > 0 ? Note : null),
         };
 
-        /// <summary>"open", "adiabatic wall" or "wall at 30 °C".</summary>
-        public string Text => Type == "open" ? "open" : TDegC is double t ? $"wall at {Choices.F(t)} °C" : "adiabatic wall";
+        /// <summary>"open", "adiabatic wall", "wall at 30 °C" or "outer wall, h 15 W/m²/K, 30 °C".</summary>
+        public string Text => Type == "open" ? "open"
+            : HWPerM2K is double h && TDegC is double tf ? $"outer wall, h {Choices.F(h)} W/m²/K, {Choices.F(tf)} °C"
+            : TDegC is double t ? $"wall at {Choices.F(t)} °C" : "adiabatic wall";
     }
 
     public sealed class FaceChoice
@@ -527,6 +538,46 @@ namespace Foamtools.SolidWorksAddin
 
         /// <summary>"pad: 3 W", for the tree.</summary>
         public string Text => $"{Name}: {PowerW.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} W";
+    }
+
+    /// <summary>Flow Simulation's outer wall with a heat transfer coefficient on faces
+    /// (choices `outer_walls`; cht-steady 0.22.0): the faces lose h (T - T_f) to an external
+    /// fluid at TDegC and touch nothing in the model.</summary>
+    public sealed class OuterWallChoice
+    {
+        public string Name, Note = "";
+        public double HWPerM2K, TDegC;
+        public List<FaceChoice> Faces = new List<FaceChoice>();  // body, area, point only
+
+        /// <summary>Its group's config key part (the import's: lower case, _ between words).</summary>
+        public string Key => System.Text.RegularExpressions.Regex.Replace(Name.ToLowerInvariant(), "[^a-z0-9]+", "_").Trim('_');
+
+        /// <summary>A wall, or null if it has no h, no temperature or no faces.</summary>
+        internal static OuterWallChoice From(string name, Dictionary<string, object> d)
+        {
+            double? h = Choices.Num(d, "h_W_per_m2K"), t = Choices.Num(d, "T_degC");
+            var w = new OuterWallChoice { Name = name, HWPerM2K = h ?? 0, TDegC = t ?? 0, Note = Choices.Str(d, "note") ?? "" };
+            foreach (object x in Choices.Arr(d.TryGetValue("faces", out object v) ? v : null))
+                if (FaceChoice.From(Choices.Obj(x)) is FaceChoice f)
+                {
+                    f.Emissivity = null;
+                    f.Surface = null;
+                    f.Note = "";
+                    w.Faces.Add(f);
+                }
+            return SourceChoice.ValidName(name) && h > 0 && t > -273.15 && w.Faces.Count > 0 ? w : null;
+        }
+
+        internal object ToJson() => new List<KeyValuePair<string, object>>
+        {
+            Choices.P("h_W_per_m2K", HWPerM2K),
+            Choices.P("T_degC", TDegC),
+            Choices.P("faces", Faces.Select(f => (object)f.ToJson()).ToList()),
+            Choices.P("note", Note.Length > 0 ? Note : null),
+        };
+
+        /// <summary>"plate: h 500 W/m²/K, 30 °C", for the tree.</summary>
+        public string Text => $"{Name}: h {Choices.F(HWPerM2K)} W/m²/K, {Choices.F(TDegC)} °C";
     }
 
     /// <summary>A two-resistor component (Flow Simulation's compact chip model; choices

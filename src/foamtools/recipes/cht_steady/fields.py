@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from foamlib import DimensionSet
@@ -14,6 +15,7 @@ from foamtools.recipes.cht_steady import radiation, template
 from foamtools.recipes.cht_steady.io import dimensions_p, dimensions_T, write_field
 from foamtools.recipes.cht_steady.topology import (
     boundary_regions,
+    cooled_zones,
     face_zones,
     interface_pieces,
     reference_pressure,
@@ -22,7 +24,13 @@ from foamtools.recipes.cht_steady.topology import (
 )
 
 
-def temperature_bc(condition: Any, T0: float) -> dict[str, Any]:
+def temperature_bc(
+    condition: Any, T0: float, kappa: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """A boundary's T condition. ``kappa``: how externalWallHeatFluxTemperature gets
+    the region's conductivity (kappa_method; solidThermo by default). 0.22.0: a
+    convective stl domain face also bounds fluids (fluidThermo)."""
+    kappa = kappa or {"kappaMethod": "solidThermo"}
     t = condition.type
     if t == "adiabatic" or (t == "wall" and condition.T_K is None):
         return {"type": "zeroGradient"}
@@ -33,7 +41,7 @@ def temperature_bc(condition: Any, T0: float) -> dict[str, Any]:
             "type": "externalWallHeatFluxTemperature",
             "mode": "flux",
             "q": ("uniform", condition.q_W_per_m2),
-            "kappaMethod": "solidThermo",
+            **kappa,
             "value": T0,
         }
     if t == "convective":
@@ -42,7 +50,7 @@ def temperature_bc(condition: Any, T0: float) -> dict[str, Any]:
             "mode": "coefficient",
             "h": ("uniform", condition.h_W_per_m2K),
             "Ta": ("constant", condition.T_ambient_K),
-            "kappaMethod": "solidThermo",
+            **kappa,
         }
         if condition.emissivity is not None:
             bc["emissivity"] = condition.emissivity
@@ -138,7 +146,7 @@ def write_fields(
     radiating = radiation.radiating(cfg)
 
     def own_wall_T(condition: Any) -> dict[str, Any]:
-        bc = temperature_bc(condition, T0)
+        bc = temperature_bc(condition, T0, kappa_method(cfg, region))
         if fluid and radiating and bc["type"] == "zeroGradient":
             return radiation.adiabatic_wall_T(T0)  # 0.13.0: gives back what it absorbs
         return bc
@@ -163,6 +171,7 @@ def write_fields(
     contacts = {frozenset(i.between): i.contact.R for i in cfg.interfaces}
     components = set(two_resistor_regions(cfg))
     sides = two_resistor_sides(cfg)
+    cooled = cooled_zones(cfg)
     zones = [zone for zone, _, _ in face_zones(cfg)]
     areas = {
         zone: area(read_stl(case_dir / "constant" / "triSurface" / f"{zone}.stl")) for zone in sides
@@ -200,7 +209,19 @@ def write_fields(
         wall(f"{region}_to_{nbr}", adiabatic() if component else bc)
         for zone, piece in zip(zones, interface_pieces(cfg, region, nbr), strict=True):
             side = sides.get(zone)
-            if side is not None and side[0] in (region, nbr):
+            if zone in cooled:
+                # 0.22.0: a face group with a heat transfer coefficient: its solid loses
+                # heat there to the outside fluid (as a convective boundary), the other
+                # side is adiabatic
+                owner, h, Ta = cooled[zone]
+                if owner == region:
+                    cond = SimpleNamespace(
+                        type="convective", h_W_per_m2K=h, T_ambient_K=Ta, emissivity=None
+                    )
+                    wall(piece, temperature_bc(cond, T0, kappa_method(cfg, region)))
+                else:
+                    wall(piece, adiabatic())
+            elif side is not None and side[0] in (region, nbr):
                 tr = cfg.regions[side[0]].two_resistor
                 theta = tr.theta_jc_K_per_W if side[1] == "top" else tr.theta_jb_K_per_W  # type: ignore[union-attr]
                 wall(piece, {**bc, "thicknessLayers": [theta * areas[zone]], "kappaLayers": [1.0]})

@@ -80,6 +80,12 @@ def problems(cfg: ChtSteadyConfig) -> list[str]:
         fluid_side = [r for r in boundary_regions(cfg, b) if cfg.regions[r].type == "fluid"]
         if not fluid_side or kind in ("empty", "open"):
             continue
+        if kind == "convective":  # 0.22.0: stl domain faces
+            found.append(
+                f"boundaries.{bname}.condition: a convective domain face isn't supported with "
+                "radiation in the air yet; use a wall (adiabatic or at a temperature)"
+            )
+            continue
         if kind != "wall":
             if cfg.blocks:  # stl domain faces also apply to solids: only blocks is sure
                 found.append(

@@ -210,6 +210,19 @@ def energy_balance(cfg: CaseConfig, values: dict[str, float]) -> EnergyBalance:
             heat_in += q
         else:
             heat_out -= q
+    # 0.22.0: face groups with a heat transfer coefficient lose heat as a boundary does
+    for name, region in cfg.regions.items():
+        for group, g in (region.faces or {}).items():
+            if getattr(g, "h_W_per_m2K", None) is None:
+                continue
+            key = f"Q_{name}_{group}"
+            if key not in values:
+                raise RecipeError(f"energy balance: no output {key}")
+            q = values[key]
+            if q >= 0:
+                heat_in += q
+            else:
+                heat_out -= q
     stored = stored_heat_W(cfg, values) if cfg.run.transient is not None else 0.0
     return EnergyBalance(in_W=heat_in, out_W=heat_out, stored_W=stored)
 

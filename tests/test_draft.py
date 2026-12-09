@@ -837,3 +837,88 @@ def test_choices_component_face_not_found_is_todo(tmp_path):
 def test_choices_bad_components_are_rejected(tmp_path, components, extra, message):
     _, output = import_with(tmp_path, {**FULL, **extra, "components": components}, code=1)
     assert message in output
+
+
+def test_choices_outer_wall_renders_h_on_its_faces(tmp_path):
+    """Flow Simulation's outer wall with a heat transfer coefficient on picked faces: a
+    group with h and the outside fluid's temperature (cht-steady 0.22.0), the built
+    case's solid side an externalWallHeatFluxTemperature, the other side adiabatic."""
+    from foamlib import FoamFieldFile
+
+    from foamtools.geometry.stl import read_stl_groups
+
+    export_with_faces(tmp_path / "export")
+    chosen = {
+        **FULL,
+        "faces": [_face("roof", "z+", emissivity=0.3)],  # beside the wall: a face of its own
+        "materials": {"die": {"k_W_per_mK": 150, "rho_kg_per_m3": 2330}},  # isotropic
+        "outer_walls": {"Cold_plate": {"h_W_per_m2K": 500.0, "T_degC": 30.0,
+                                       "faces": [_ref("chip", "z-")], "note": "a liquid loop"}},
+    }  # fmt: skip
+    config, output = import_with(tmp_path, chosen)
+    assert "0 TODO" in output, output
+    chip = read_stl_groups(tmp_path / "geometry" / "chip.stl")
+    assert {k: len(v) for k, v in chip.items()} == {"cold_plate": 2, "rest": 10}
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert raw["regions"]["soc"]["faces"]["cold_plate"] == {
+        "h_W_per_m2K": 500.0, "T_ambient_degC": 30.0}  # fmt: skip
+    assert "# outer wall Cold_plate: 1 face" in config.read_text(encoding="utf-8")
+    loaded, base = load_config(config)
+    case = get_recipe("cht-steady").generate(
+        loaded, tmp_path / "case", git={"commit": "0" * 40, "dirty": False}, base_dir=base
+    )
+    T = FoamFieldFile(case / "0.orig" / "soc" / "T").boundary_field
+    assert T["soc_cold_plate_soc_to_floor"]["type"] == "externalWallHeatFluxTemperature"
+    assert T["soc_cold_plate_soc_to_floor"]["Ta"][1] == pytest.approx(303.15)
+    Tf = FoamFieldFile(case / "0.orig" / "floor" / "T").boundary_field
+    assert Tf["soc_cold_plate_floor_to_soc"]["type"] == "zeroGradient"
+
+
+def test_choices_outer_wall_face_not_found_is_todo(tmp_path):
+    export_with_faces(tmp_path / "export")
+    gone = _ref("chip", "z-")
+    gone["point_m"] = [p + 0.01 for p in gone["point_m"]]
+    chosen = {**FULL, "outer_walls": {"plate": {"h_W_per_m2K": 500.0, "T_degC": 30.0,
+                                                "faces": [gone]}}}  # fmt: skip
+    config, output = import_with(tmp_path, chosen)
+    assert "1 TODO" in output, output
+    assert (
+        "{ h_W_per_m2K: TODO, T_ambient_degC: TODO }   # a face picked in the CAD (outer "
+        "wall plate" in config.read_text(encoding="utf-8")
+    )
+
+
+def test_choices_domain_wall_with_h_is_convective(tmp_path):
+    chosen = {
+        **FULL,
+        "radiation": False,
+        "mounting": None,
+        "boundaries": {"x+": {"type": "wall", "T_degC": 20.0, "h_W_per_m2K": 15.0}},
+    }
+    config, output = import_with(tmp_path, chosen)
+    assert "0 TODO" in output, output
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    walls = [b for b in raw["boundaries"].values() if b["where"] == {"domain": "x+"}]
+    assert walls[0]["condition"] == {"type": "convective", "h_W_per_m2K": 15.0,
+                                     "T_ambient_degC": 20.0}  # fmt: skip
+    assert "cooled by h 15 W/(m2 K) to 20 degC" in config.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"boundaries": {"x+": {"type": "wall", "h_W_per_m2K": 15.0}}}, "needs T_degC"),
+        ({"boundaries": {"x+": {"type": "open", "h_W_per_m2K": 15.0}}}, "open face takes"),
+        (
+            {"boundaries": {"x+": {"type": "wall", "T_degC": 2, "h_W_per_m2K": 15.0}}},
+            "isn't supported with radiation",
+        ),
+        ({"outer_walls": {"p": {"h_W_per_m2K": 5.0, "T_degC": 20.0, "faces": []}}}, "at least 1"),
+        ({"outer_walls": {"p": {"h_W_per_m2K": 0, "T_degC": 20.0, "faces": []}}}, "greater than 0"),
+    ],
+)
+def test_choices_bad_outer_walls_are_rejected(change, message):
+    from foamtools.geometry.choices import Choices
+
+    with pytest.raises(ValueError, match=message):
+        Choices.model_validate({**FULL, **change})

@@ -73,7 +73,7 @@ from foamtools.recipes.cht_steady.topology import (
 @register
 class ChtSteady(Recipe):
     name = "cht-steady"
-    version = "0.21.0"
+    version = "0.22.0"
     solver = "chtMultiRegionSimpleFoam"
     transient_solver = "chtMultiRegionFoam"  # run.transient
     base_tutorial = "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet"
@@ -121,6 +121,7 @@ class ChtSteady(Recipe):
                 )
         problems += _orthotropic_problems(cfg)
         problems += _two_resistor_problems(cfg)
+        problems += _cooled_group_problems(cfg)
         if face_zones(cfg) and len(cfg.regions) < 2:
             problems.append(
                 "regions: face groups (regions.<solid>.faces) set the faces between two "
@@ -484,6 +485,23 @@ def _orthotropic_problems(cfg: Any) -> list[str]:
                 f"regions.{a}, regions.{b}: two orthotropic solids that may touch aren't "
                 "supported (the heat between them couldn't be reported)"
             )
+    return problems
+
+
+def _cooled_group_problems(cfg: Any) -> list[str]:
+    """0.22.0: face groups with a heat transfer coefficient. On an orthotropic solid
+    wallHeatFlux would rate the heat lost with |k| (and it can't be read from the other
+    side, which is adiabatic)."""
+    problems = []
+    for name, region in cfg.regions.items():
+        for group, g in (region.faces or {}).items():
+            if g.h_W_per_m2K is None:
+                continue
+            if getattr(cfg.materials[region.material], "orthotropic", False):
+                problems.append(
+                    f"regions.{name}.faces.{group}.h_W_per_m2K: not on an orthotropic solid "
+                    "(the heat it loses couldn't be reported)"
+                )
     return problems
 
 

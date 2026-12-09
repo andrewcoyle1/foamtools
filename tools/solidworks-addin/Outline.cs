@@ -15,7 +15,7 @@ namespace Foamtools.SolidWorksAddin
     /// </summary>
     public sealed class Item
     {
-        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor }
+        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor, OuterWall }
 
         public string Text;
         public string Tip;            // the node's tooltip (null: Text): what a setting is applied to,
@@ -131,6 +131,25 @@ namespace Foamtools.SolidWorksAddin
                 });
             }
             items.Add(comps);
+
+            // outer walls (Flow Simulation's, with a heat transfer coefficient): faces
+            // cooled from outside the model
+            var outer = new Item { Text = $"Outer walls ({c.OuterWalls.Count})", Kind = Item.What.OuterWall, Group = true };
+            foreach (OuterWallChoice w in c.OuterWalls)
+            {
+                var gone = w.Faces.Select(x => x.Body).Distinct().Where(b => !modelled.Contains(b)).ToList();
+                outer.Children.Add(new Item
+                {
+                    Text = w.Text + (gone.Count > 0 ? " (A BODY IS LEFT OUT)" : ""),
+                    Tip = $"{w.Text} on {w.Faces.Count} face{(w.Faces.Count == 1 ? "" : "s")}: "
+                          + string.Join("; ", w.Faces.Select(x => x.Text))
+                          + $"; the heat they lose: the output Q_<region>_…{w.Key}"
+                          + (gone.Count > 0 ? $". Not modelled: {string.Join(", ", gone)}" : "")
+                          + (w.Note.Length > 0 ? $". {w.Note}" : ""),
+                    Kind = Item.What.OuterWall, Key = w.Name, Faces = w.Faces.ToList(), CanDelete = true, Todo = gone.Count > 0,
+                });
+            }
+            items.Add(outer);
 
             if (c.Radiation)
             {
@@ -406,6 +425,7 @@ namespace Foamtools.SolidWorksAddin
                 case Item.What.SurfaceSource: if (c.Sources.RemoveAll(src => src.Name == item.Key) == 0) return false; break;
                 case Item.What.SurfaceGoal: if (c.SurfaceGoals.RemoveAll(fg => fg.Name == item.Key) == 0) return false; break;
                 case Item.What.TwoResistor: if (c.Components.RemoveAll(k => k.Name == item.Key) == 0) return false; break;
+                case Item.What.OuterWall: if (c.OuterWalls.RemoveAll(w => w.Name == item.Key) == 0) return false; break;
                 case Item.What.Emissivity:
                     foreach (string b in item.Bodies) c.SetSurface(b, null, null);
                     foreach (FaceChoice f in item.Faces) c.SetFaceSurface(f, null, null);

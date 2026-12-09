@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.11.0)
+# foamtools add-in for SOLIDWORKS (0.12.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -42,11 +42,12 @@ deleted one goes to the Recycle Bin.
 | Study | shows the task pane |
 | Clone study | a copy of the active study's choices under a new name, made active |
 | General | gravity, ambient, radiation (and a default emissivity), the air inside (fluid, conducting solid, or left out), background cell, cell limit, iterations, processes, description |
-| Domain | the computational domain (automatic, or a box in mm) and each of its six faces: open (still ambient air; the default), a still wall where the domain is (adiabatic or at a temperature), or the mounting face (an adiabatic wall moved to the bodies, which stand on it); an emissivity for walls (0: the default). One face at least stays open, one at most is the mounting face. While the page is open the box is drawn in the model, each face a thin see-through slab: open blue, adiabatic wall grey, wall at a temperature orange, mounting face dark grey (temporary bodies: nothing is added to the part) |
+| Domain | the computational domain (automatic, or a box in mm) and each of its six faces: open (still ambient air; the default), a still wall where the domain is (adiabatic or at a temperature), an outer wall with a heat transfer coefficient to an external fluid (0.12.0, not with radiation yet; drawn teal), or the mounting face (an adiabatic wall moved to the bodies, which stand on it); an emissivity for walls (0: the default). One face at least stays open, one at most is the mounting face. While the page is open the box is drawn in the model, each face a thin see-through slab: open blue, adiabatic wall grey, wall at a temperature orange, mounting face dark grey (temporary bodies: nothing is added to the part) |
 | Leave out | bodies not to model, picked in the model or the Solid Bodies folder |
 | Material | for the picked bodies: the CAD's, the library's, or a new one (k one value, or kx, ky, kz for a board) |
 | Heat source | power per body (W); ticks make the bodies' maximum and mean temperatures goals |
 | Surface source | power on faces (Flow Simulation's surface source): a name, the faces picked (faces only) and the W in all, shared among them by area at the import. The case puts it into the solid's cells beside the faces (cht-steady 0.17.0). In the tree under Surface sources, named with its W; the faces in the tooltip, highlighted on a click |
+| Outer wall | Flow Simulation's Outer Wall with a Heat Transfer Coefficient and the External Fluid Temperature (0.12.0; its help "Specify Wall Parameters", `UG_HTML/main/t/3z.html`, and "Create a Wall Condition", `a3.html`): the faces picked (faces only) lose Q = h (T_f − T_w) A to a fluid outside the model (a cold plate, a liquid loop, a chassis) and touch nothing in it: what they touch sees an adiabatic face (cht-steady 0.22.0). A name, h (W/m²/K), T_f (°C). Their heat is the output `Q_<region>_<group>` (the group ends in the name in lower case), counted in the energy balance. In the tree under Outer walls. A domain face can be an outer wall too (the Domain page; not with radiation yet) |
 | Two-resistor component | a chip as Flow Simulation's two-resistor component (0.11.0; its Tutorial "Specifying Two-Resistor Components", `T_HTML/main/t/7o.html`, and Technical Reference "Two-resistor Components", `TR_HTML/main/t/1x.html`): the package's top face(s) (θJC, junction to case), its bottom face(s) on the board (θJB, junction to board), both K/W from its data sheet, the heat generation rate (W) and a name. Flow Simulation asks for the top face only and takes the opposite one; here both are picked (faces only, of one body). The body becomes the junction, a high-conductivity body (k 1000 W/(m K)) whose other faces are adiabatic (cht-steady 0.21.0). Its junction temperature is the volume goal `T_max_<region>`. A body with a contact resistance is refused (θ takes its place). In the tree under Two-resistor components |
 | Radiative surface | On bodies (all their faces) or single faces, picked in the graphics area. Flow Simulation's list: Blackbody wall (ε 1), Whitebody wall (ε 0), your named surfaces, the default, or a value of your own (saved under a name if given) |
 | Contact resistance | two touching bodies, R in K/W across the contact (the page shows the area found) or m²K/W |
@@ -286,6 +287,12 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 21 (0.12.0): an outer wall on the largest face of an isotropic body (its manifest
+faces made one per triangle, put back after): choices read back, one without h dropped, the
+config's group with h and T, `foamtools check`, the tree's item, page and Delete, the tab's
+command; a domain face's h read back (and dropped without the fluid's temperature), the
+Domain page's Outer wall kind drawn teal.
 
 Section 20 (0.11.0): a two-resistor component on a body with no contact resistance (its
 manifest faces made one per triangle, put back after): choices read back, one without

@@ -124,6 +124,24 @@ class SurfaceGoalChoice(_Strict):
         return self
 
 
+class OuterWallChoice(_Strict):
+    """Flow Simulation's outer wall with a heat transfer coefficient, on CAD faces: they
+    lose q = h (T - T_f) to an outside fluid at ``T_degC`` (a cold plate, a liquid loop,
+    a chassis) and touch nothing in the model. Rendered as the ``h_W_per_m2K`` and
+    ``T_ambient_degC`` of face groups (cht-steady 0.22.0)."""
+
+    h_W_per_m2K: Positive
+    T_degC: float
+    faces: Annotated[list[FaceRef], Field(min_length=1)]
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _above_zero(self):
+        if self.T_degC <= -273.15:
+            raise ValueError("T_degC must be above absolute zero")
+        return self
+
+
 class ComponentChoice(_Strict):
     """A two-resistor component (Flow Simulation's compact model for a chip): the body is
     the junction, a high-conductivity plate generating ``power_W``, reaching its
@@ -195,12 +213,21 @@ class BoundaryChoice(_Strict):
     type: Literal["open", "wall"]
     T_degC: float | None = None  # wall: None is adiabatic
     emissivity: Fraction | None = None  # wall, with radiation (None: the default)
+    # wall: a heat transfer coefficient to an outside fluid at T_degC (Flow Simulation's
+    # outer wall; cht-steady 0.22.0's convective domain face)
+    h_W_per_m2K: Positive | None = None
     note: str = ""
 
     @model_validator(mode="after")
     def _open_takes_nothing(self):
-        if self.type == "open" and (self.T_degC is not None or self.emissivity is not None):
-            raise ValueError("an open face takes no T_degC or emissivity (still ambient air)")
+        if self.type == "open" and (
+            self.T_degC is not None or self.emissivity is not None or self.h_W_per_m2K is not None
+        ):
+            raise ValueError(
+                "an open face takes no T_degC, emissivity or h_W_per_m2K (still ambient air)"
+            )
+        if self.h_W_per_m2K is not None and self.T_degC is None:
+            raise ValueError("h_W_per_m2K needs T_degC, the outside fluid's temperature")
         if self.T_degC is not None and self.T_degC <= -273.15:
             raise ValueError("T_degC must be above absolute zero")
         return self
@@ -239,6 +266,7 @@ class Choices(_Strict):
     sources: dict[Name, SourceChoice] = {}  # surface heat sources, by name
     surface_goals: dict[Name, SurfaceGoalChoice] = {}  # goals on faces, by name
     components: dict[Name, ComponentChoice] = {}  # two-resistor components, by name
+    outer_walls: dict[Name, OuterWallChoice] = {}  # faces cooled from outside, by name
     plots: bool = True  # three planes through the body with the most heat (foamtools plot)
     contacts: list[ContactChoice] = []
     background_cell_size_m: Positive | None = None
@@ -247,6 +275,16 @@ class Choices(_Strict):
     processes: Annotated[int, Field(gt=1)] | None = None  # None: serial
     goals: list[str] = []  # outputs to show first (names or globs); not in the config
     equation_goals: list[EquationGoal] = []  # not in the config
+
+    @model_validator(mode="after")
+    def _convective_without_radiation(self):
+        cooled = [f for f, b in self.boundaries.items() if b.h_W_per_m2K is not None]
+        if self.radiation and cooled:
+            raise ValueError(
+                f"boundaries.{cooled[0]}.h_W_per_m2K: a domain face with a heat transfer "
+                "coefficient isn't supported with radiation yet"
+            )
+        return self
 
     def domain_condition(self, face: str) -> str:
         """'mounting', 'open' or 'wall': what a domain face is."""

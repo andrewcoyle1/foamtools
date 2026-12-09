@@ -1,0 +1,221 @@
+{
+  "config": {
+    "boundaries": {
+      "bottom": {
+        "condition": {
+          "T_ambient_K": 300.0,
+          "emissivity": null,
+          "h_W_per_m2K": 50.0,
+          "type": "convective"
+        },
+        "where": {
+          "domain": [
+            "y-"
+          ]
+        }
+      },
+      "ends": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "x-",
+            "x+"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "z-",
+            "z+"
+          ]
+        }
+      },
+      "top": {
+        "condition": {
+          "T_ambient_K": 310.0,
+          "emissivity": null,
+          "h_W_per_m2K": 100.0,
+          "type": "convective"
+        },
+        "where": {
+          "domain": [
+            "y+"
+          ]
+        }
+      }
+    },
+    "description": "Heat transfer coefficients (Flow Simulation's outer wall with a heat transfer coefficient): on the air's bottom domain face, on a cap's top domain face, and on a slab's top face group (which then touches nothing in the model: the cap above it sees an adiabatic face). A 2D stl case (one cell deep in z), every layer 1D; the air below the slab is stably stratified, so it only conducts. Exact solution in analytic.py.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.01,
+          0.003,
+          0.0001
+        ],
+        "min_m": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {}
+    },
+    "interfaces": [],
+    "materials": {
+      "air": {
+        "Pr": 0.7,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 1.8e-05,
+        "note": "",
+        "phase": "gas"
+      },
+      "cap_k": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 5.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      },
+      "slab_k": {
+        "axes": "global",
+        "cp_J_per_kgK": 1000.0,
+        "k_W_per_mK": 10.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 1000.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.0001,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "convective_faces",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        -9.81,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off",
+        "n_phi": null,
+        "n_theta": null,
+        "solver_freq": null
+      }
+    },
+    "plots": null,
+    "recipe": "cht-steady",
+    "regions": {
+      "air": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "air",
+        "mesh": null,
+        "point_inside_m": [
+          0.005,
+          0.0005,
+          5e-05
+        ],
+        "sealed": null,
+        "stl": null,
+        "two_resistor": null,
+        "type": "fluid"
+      },
+      "cap": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [
+          {
+            "power_W": 0.0005
+          }
+        ],
+        "material": "cap_k",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/cap.stl",
+        "two_resistor": null,
+        "type": "solid"
+      },
+      "slab": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": {
+          "cooled": {
+            "T_ambient_K": 300.0,
+            "emissivity": null,
+            "goal": null,
+            "h_W_per_m2K": 30.0,
+            "power_W": null
+          }
+        },
+        "heat_sources": [
+          {
+            "power_W": 0.001
+          }
+        ],
+        "material": "slab_k",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/slab.stl",
+        "two_resistor": null,
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-09,
+        "stop_when_settled": null
+      },
+      "iterations": 12000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 1000
+    }
+  },
+  "config_hash": "1ccd1a7f9f05c6911da06799c01b792267617f949f6c4adbf02411950174234b",
+  "foamtools_version": "0.2.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "inputs": {
+    "geometry/cap.stl": "4b5706f8fba75571b31f335e185bf5054b6f631cd6e6a6a82b82a814223c341f",
+    "geometry/slab.stl": "55fad8168224528008317af5c4c1c61032c94a50331a36877d44b73a222f4cf0"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.22.0"
+  }
+}
