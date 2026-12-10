@@ -232,7 +232,8 @@ Verification reference values are generated, never typed: in
   the study's case and every built sweep; opens when a followed run starts; tells the pane
   when the run ends (pulled at once); Load results, Stop the run…, "Install it (foamtools
   setup)" for an older helper. **The user must run `foamtools setup`** (the helper changed).
-  Checker 351 PASS; pytest 810 passed. Not yet tried in SOLIDWORKS or against the Mac.
+  Checker 351 PASS; pytest 810 passed. Confirmed in SOLIDWORKS against the Mac by the user
+  10 Dec 2026 (the Tray paint What If: design point 1 of 1, iteration 400, settle 34 of 62).
 - **Add-in 0.20.1-0.20.3 (branch `wip-2026-12-10`):** SOLIDWORKS crashed on OK of the
   Two-resistor component page (its performance log and crash dump: `get_Text` of a page
   text box read in `OnClose` ran the command's close and idle notifications and freed the
