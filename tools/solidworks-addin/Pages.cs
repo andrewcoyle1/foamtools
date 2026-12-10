@@ -43,7 +43,16 @@ namespace Foamtools.SolidWorksAddin
         readonly string title;
         readonly Dictionary<int, List<string>> prefill = new Dictionary<int, List<string>>();
         readonly Dictionary<int, List<object>> prefillObjects = new Dictionary<int, List<object>>();
-        bool committed;
+        bool committed, closing;
+        readonly List<string> pending = new List<string>();  // warnings while closing
+        readonly Dictionary<int, TextField> texts = new Dictionary<int, TextField>();
+        readonly Dictionary<int, NumberField> numbers = new Dictionary<int, NumberField>();
+        readonly Dictionary<int, CheckField> checks = new Dictionary<int, CheckField>();
+        readonly Dictionary<int, ComboField> combos = new Dictionary<int, ComboField>();
+
+        /// <summary>The page on screen, held from Show to AfterClose so nothing of it is
+        /// collected while SOLIDWORKS still calls it (the help's OnClose remark).</summary>
+        internal static Page Open;
 
         const int Visible = (int)swAddControlOptions_e.swControlOptions_Visible
                             | (int)swAddControlOptions_e.swControlOptions_Enabled;
@@ -68,6 +77,7 @@ namespace Foamtools.SolidWorksAddin
         {
             // the objects first: selecting the page's own bodies must not drop them
             var objects = prefillObjects.ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
+            Open = this;
             PM.Show2(0);
             try { OnShown(); } catch (Exception ex) { Session.Warn($"{title}: {ex.Message}"); }
             if (prefill.Count == 0 && objects.Count == 0) return;
@@ -123,41 +133,45 @@ namespace Foamtools.SolidWorksAddin
             return box;
         }
 
-        protected IPropertyManagerPageNumberbox Number(IPropertyManagerPageGroup g, int id, string caption, string tip,
-                                                       double min, double max, double value, double step, bool integer = false)
+        protected NumberField Number(IPropertyManagerPageGroup g, int id, string caption, string tip,
+                                     double min, double max, double value, double step, bool integer = false)
         {
             Label(g, id + 1000, caption);
             var n = (IPropertyManagerPageNumberbox)Add(g, id, swPropertyManagerPageControlType_e.swControlType_Numberbox, "", tip);
             int units = (int)(integer ? swNumberboxUnitType_e.swNumberBox_UnitlessInteger : swNumberboxUnitType_e.swNumberBox_UnitlessDouble);
             n.SetRange2(units, min, max, true, step, step * 10, step / 10);
-            n.Value = value;
-            return n;
+            var f = new NumberField(n, value);
+            numbers[id] = f;
+            return f;
         }
 
-        protected IPropertyManagerPageCombobox Combo(IPropertyManagerPageGroup g, int id, string caption, string tip,
-                                                     IList<string> items, int selected)
+        protected ComboField Combo(IPropertyManagerPageGroup g, int id, string caption, string tip,
+                                   IList<string> items, int selected)
         {
             if (caption != null) Label(g, id + 1000, caption);
             var c = (IPropertyManagerPageCombobox)Add(g, id, swPropertyManagerPageControlType_e.swControlType_Combobox, "", tip);
             c.AddItems(items.ToArray());
             c.Height = (short)Math.Min(300, 20 * items.Count + 20);
-            c.CurrentSelection = (short)Math.Max(0, selected);
-            return c;
+            var f = new ComboField(c, (short)Math.Max(0, selected));
+            combos[id] = f;
+            return f;
         }
 
-        protected IPropertyManagerPageCheckbox Check(IPropertyManagerPageGroup g, int id, string caption, string tip, bool on)
+        protected CheckField Check(IPropertyManagerPageGroup g, int id, string caption, string tip, bool on)
         {
             var c = (IPropertyManagerPageCheckbox)Add(g, id, swPropertyManagerPageControlType_e.swControlType_Checkbox, caption, tip);
-            c.Checked = on;
-            return c;
+            var f = new CheckField(c, on);
+            checks[id] = f;
+            return f;
         }
 
-        protected IPropertyManagerPageTextbox Text(IPropertyManagerPageGroup g, int id, string caption, string tip, string text)
+        protected TextField Text(IPropertyManagerPageGroup g, int id, string caption, string tip, string text)
         {
             if (caption != null) Label(g, id + 1000, caption);
             var t = (IPropertyManagerPageTextbox)Add(g, id, swPropertyManagerPageControlType_e.swControlType_Textbox, "", tip);
-            t.Text = text ?? "";
-            return t;
+            var f = new TextField(t, text);
+            texts[id] = f;
+            return f;
         }
 
         protected IPropertyManagerPageListbox List(IPropertyManagerPageGroup g, int id, string tip, IList<string> items, int height)
@@ -184,22 +198,46 @@ namespace Foamtools.SolidWorksAddin
         {
             var names = Bodies.Selected(Doc, mark, Facts, out List<string> unknown);
             if (unknown.Count > 0)
-                Session.Warn("Not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
+                Warn("Not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
             return names;
+        }
+
+        /// <summary>Says <paramref name="text"/> in the task pane and a message box; while
+        /// the page closes, once it has closed (a message box inside OnClose runs SOLIDWORKS'
+        /// message loop while the page is half gone).</summary>
+        protected void Warn(string text)
+        {
+            if (closing) pending.Add(text);
+            else Session.Warn(text);
         }
 
         // --- the handler ---------------------------------------------------------------
 
+        /// <summary>
+        /// OK or Cancel. Nothing here reads a control: SOLIDWORKS crashed (10 Dec 2026, its own
+        /// performance log and crash dump) in IPropertyManagerPageTextbox.get_Text called from
+        /// OnClose, which ran the command's close and idle notifications inside the read and
+        /// freed the control under it. The controls' values are kept as they change
+        /// (<see cref="TextField"/> etc.); OnClose reads only those and the selection boxes,
+        /// as the help's examples do.
+        /// </summary>
         public void OnClose(int Reason)
         {
+            closing = true;
+            pending.Clear();
             try { OnClosing(); } catch (Exception) { }
             if (Reason != (int)swPropertyManagerPageCloseReasons_e.swPropertyManagerPageClose_Okay) return;
             try { committed = Commit(); }
-            catch (Exception ex) { Session.Warn($"{title}: {ex.GetType().Name}: {ex.Message}"); }
+            catch (Exception ex) { Warn($"{title}: {ex.GetType().Name}: {ex.Message}"); }
         }
 
         public void AfterClose()
         {
+            closing = false;
+            if (Open == this) Open = null;
+            var said = pending.ToList();
+            pending.Clear();
+            foreach (string text in said) Session.Warn(text);
             if (!committed) return;
             committed = false;
             try
@@ -210,10 +248,43 @@ namespace Foamtools.SolidWorksAddin
             catch (Exception ex) { Session.Warn($"{title}: {ex.GetType().Name}: {ex.Message}"); }
         }
 
+        // The value handlers keep the controls' values first, then tell the page.
+        public void OnCheckboxCheck(int Id, bool Checked)
+        {
+            if (checks.TryGetValue(Id, out CheckField f)) f.Changed(Checked);
+            try { CheckChanged(Id, Checked); } catch (Exception) { }
+        }
+
+        public void OnComboboxSelectionChanged(int Id, int Item)
+        {
+            // the help: CurrentSelection may not hold the new item yet; Item does
+            if (combos.TryGetValue(Id, out ComboField f)) f.Changed(Item);
+            try { ComboChanged(Id, Item); } catch (Exception) { }
+        }
+
+        public void OnNumberboxChanged(int Id, double Value)
+        {
+            if (numbers.TryGetValue(Id, out NumberField f)) f.Changed(Value);
+            try { NumberChanged(Id, Value); } catch (Exception) { }
+        }
+
+        public void OnNumberBoxTrackingCompleted(int Id, double Value)
+        {
+            if (numbers.TryGetValue(Id, out NumberField f)) f.Changed(Value);
+        }
+
+        public void OnTextboxChanged(int Id, string Text)
+        {
+            if (texts.TryGetValue(Id, out TextField f)) f.Changed(Text);
+            try { TextChanged(Id, Text); } catch (Exception) { }
+        }
+
+        protected virtual void CheckChanged(int id, bool on) { }
+        protected virtual void ComboChanged(int id, int item) { }
+        protected virtual void NumberChanged(int id, double value) { }
+        protected virtual void TextChanged(int id, string text) { }
+
         public virtual void OnSelectionboxListChanged(int Id, int Count) { }
-        public virtual void OnCheckboxCheck(int Id, bool Checked) { }
-        public virtual void OnComboboxSelectionChanged(int Id, int Item) { }
-        public virtual void OnNumberboxChanged(int Id, double Value) { }
 
         public void AfterActivation() { }
         public bool OnHelp() => true;
@@ -228,7 +299,6 @@ namespace Foamtools.SolidWorksAddin
         public void OnGroupCheck(int Id, bool Checked) { }
         public void OnOptionCheck(int Id) { }
         public virtual void OnButtonPress(int Id) { }
-        public virtual void OnTextboxChanged(int Id, string Text) { }
         public void OnComboboxEditChanged(int Id, string Text) { }
         public void OnListboxSelectionChanged(int Id, int Item) { }
         public void OnSelectionboxFocusChanged(int Id) { }
@@ -245,7 +315,6 @@ namespace Foamtools.SolidWorksAddin
         public void OnLostFocus(int Id) { }
         public int OnWindowFromHandleControlCreated(int Id, bool Status) => 0;
         public void OnListboxRMBUp(int Id, int PosX, int PosY) { }
-        public void OnNumberBoxTrackingCompleted(int Id, double Value) { }
 
         protected static string F(double x) => x.ToString("0.###", CultureInfo.InvariantCulture);
     }
@@ -255,11 +324,11 @@ namespace Foamtools.SolidWorksAddin
     [ComVisible(true)]
     public sealed class GeneralPage : Page
     {
-        IPropertyManagerPageCombobox gravity, air;
+        ComboField gravity, air;
         readonly int gravityWas;
-        IPropertyManagerPageNumberbox ambient, emissivity, cell, maxCells, iterations, processes;
-        IPropertyManagerPageCheckbox radiation;
-        IPropertyManagerPageTextbox description;
+        NumberField ambient, emissivity, cell, maxCells, iterations, processes;
+        CheckField radiation;
+        TextField description;
 
         static readonly string[] AirItems =
         {
@@ -328,15 +397,15 @@ namespace Foamtools.SolidWorksAddin
         readonly Kind kind;
         readonly List<string> original;
         readonly List<FaceChoice> originalFaces;
-        IPropertyManagerPageNumberbox value;
-        IPropertyManagerPageCheckbox clear;
-        IPropertyManagerPageCombobox material;
-        IPropertyManagerPageTextbox newName, newK;
-        IPropertyManagerPageNumberbox newRho, newCp;
+        NumberField value;
+        CheckField clear;
+        ComboField material;
+        TextField newName, newK;
+        NumberField newRho, newCp;
         readonly List<string> materialKeys = new List<string>();  // per combo item; null: the CAD's
-        IPropertyManagerPageCombobox surface;
-        IPropertyManagerPageTextbox saveAs;
-        IPropertyManagerPageCheckbox goalMax, goalMean;
+        ComboField surface;
+        TextField saveAs;
+        CheckField goalMax, goalMean;
         SurfaceLibrary library;
         // per surface combo item: a named surface, the default (Name null, E null) or Own
         readonly List<(string Name, double? E)> surfaceItems = new List<(string, double?)>();
@@ -459,17 +528,17 @@ namespace Foamtools.SolidWorksAddin
             {
                 pickedFaces = Bodies.SelectedFaces(Session.App, Doc, 1, Facts, out List<string> unknown);
                 if (unknown.Count > 0)
-                    Session.Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
+                    Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
                 if (picked.Count == 0 && original.Count == 0 && pickedFaces.Count == 0 && originalFaces.Count == 0)
                 {
-                    Session.Warn(TitleOf(kind) + ": no bodies or faces picked; nothing changed.");
+                    Warn(TitleOf(kind) + ": no bodies or faces picked; nothing changed.");
                     return false;
                 }
                 return CommitSurface(picked, pickedFaces);
             }
             if (picked.Count == 0 && original.Count == 0)
             {
-                Session.Warn(TitleOf(kind) + ": no bodies picked; nothing changed.");
+                Warn(TitleOf(kind) + ": no bodies picked; nothing changed.");
                 return false;
             }
             string mat = null;
@@ -481,7 +550,7 @@ namespace Foamtools.SolidWorksAddin
                     double[] k = MaterialChoice.ParseK(newK.Text);
                     if (!Regex.IsMatch(name, "^[A-Za-z][A-Za-z0-9_]*$") || k == null)
                     {
-                        Session.Warn("New material: a name of letters, digits and _ (a letter first), and k as one positive value or three (kx, ky, kz).");
+                        Warn("New material: a name of letters, digits and _ (a letter first), and k as one positive value or three (kx, ky, kz).");
                         return false;
                     }
                     c.Materials[name] = new MaterialChoice { K = k, Rho = newRho.Value, Cp = newCp.Value };
@@ -499,11 +568,11 @@ namespace Foamtools.SolidWorksAddin
             return true;
         }
 
-        public override void OnComboboxSelectionChanged(int Id, int Item)
+        protected override void ComboChanged(int id, int item)
         {
             // a named surface shows its emissivity below
-            if (Id != 22 || Item < 0 || Item >= surfaceItems.Count) return;
-            try { if (surfaceItems[Item].E is double e) value.Value = e; } catch (Exception) { }
+            if (id != 22 || item < 0 || item >= surfaceItems.Count) return;
+            if (surfaceItems[item].E is double e) value.Value = e;
         }
 
         /// <summary>A named surface, the default, or a value of one's own (named: into the
@@ -524,13 +593,13 @@ namespace Foamtools.SolidWorksAddin
                 {
                     if (!SurfaceLibrary.Valid(name) || SurfaceLibrary.PreDefined.ContainsKey(name))
                     {
-                        Session.Warn($"Radiative surface: \"{name}\" can't be a surface's name (one line, no '#', not a pre-defined one).");
+                        Warn($"Radiative surface: \"{name}\" can't be a surface's name (one line, no '#', not a pre-defined one).");
                         return false;
                     }
                     try { library.Save(name, e.Value); }
                     catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
                     {
-                        Session.Warn($"Radiative surface: \"{name}\" kept in this study, but not in the library: {ex.Message}");
+                        Warn($"Radiative surface: \"{name}\" kept in this study, but not in the library: {ex.Message}");
                     }
                 }
             }
@@ -569,9 +638,9 @@ namespace Foamtools.SolidWorksAddin
     [ComVisible(true)]
     public sealed class ContactPage : Page
     {
-        IPropertyManagerPageNumberbox r;
-        IPropertyManagerPageCombobox unit;
-        IPropertyManagerPageTextbox note;
+        NumberField r;
+        ComboField unit;
+        TextField note;
         IPropertyManagerPageLabel area;
         readonly ContactChoice editing;
 
@@ -622,12 +691,12 @@ namespace Foamtools.SolidWorksAddin
             var b = Picked(2).FirstOrDefault();
             if (a == null || b == null || a == b)
             {
-                Session.Warn("Contact resistance: pick two different bodies.");
+                Warn("Contact resistance: pick two different bodies.");
                 return false;
             }
             if (Facts.HasFacts && Facts.ContactOf(a, b) == null)
             {
-                Session.Warn($"Contact resistance: {a} and {b} don't touch (the import found no flat contact between them).");
+                Warn($"Contact resistance: {a} and {b} don't touch (the import found no flat contact between them).");
                 return false;
             }
             var c = Choices;

@@ -15,7 +15,7 @@ namespace Foamtools.SolidWorksAddin
     public sealed class SurfaceGoalPage : Page
     {
         readonly SurfaceGoalChoice original;  // null: a new goal
-        readonly IPropertyManagerPageTextbox name;
+        readonly TextField name;
 
         /// <param name="key">The goal edited, or null: a new one.</param>
         /// <param name="pickFaces">Faces selected when the page opened: they go into the box.</param>
@@ -54,26 +54,26 @@ namespace Foamtools.SolidWorksAddin
             string key = (name.Text ?? "").Trim();
             if (!SourceChoice.ValidName(key))
             {
-                Session.Warn("Surface goal: a name of letters, digits and _ (a letter first).");
+                Warn("Surface goal: a name of letters, digits and _ (a letter first).");
                 return false;
             }
             if (c.SurfaceGoals.Any(x => x.Key == key.ToLowerInvariant() && x != original))
             {
-                Session.Warn($"Surface goal: there is already one named {key} (names are compared in lower case: the outputs are).");
+                Warn($"Surface goal: there is already one named {key} (names are compared in lower case: the outputs are).");
                 return false;
             }
             var faces = Bodies.SelectedFaces(Session.App, Doc, 1, Facts, out List<string> unknown);
             if (unknown.Count > 0)
-                Session.Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
+                Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
             if (faces.Count == 0)
             {
-                Session.Warn("Surface goal: no faces picked; nothing changed.");
+                Warn("Surface goal: no faces picked; nothing changed.");
                 return false;
             }
             var bodies = faces.Select(f => f.Body).Distinct().ToList();
             if (bodies.Count > 1)
             {
-                Session.Warn($"Surface goal: the faces are on {string.Join(", ", bodies)}; a goal's faces are on one body (make one goal per body).");
+                Warn($"Surface goal: the faces are on {string.Join(", ", bodies)}; a goal's faces are on one body (make one goal per body).");
                 return false;
             }
             var goal = new SurfaceGoalChoice

@@ -25,15 +25,15 @@ namespace Foamtools.SolidWorksAddin
     [ComVisible(true)]
     public sealed class DomainPage : Page
     {
-        IPropertyManagerPageCheckbox auto;
-        readonly IPropertyManagerPageNumberbox[] box = new IPropertyManagerPageNumberbox[6];
-        readonly IPropertyManagerPageCombobox[] kind = new IPropertyManagerPageCombobox[6];
-        readonly IPropertyManagerPageNumberbox[] temp = new IPropertyManagerPageNumberbox[6];
-        readonly IPropertyManagerPageNumberbox[] eps = new IPropertyManagerPageNumberbox[6];
-        readonly IPropertyManagerPageNumberbox[] htc = new IPropertyManagerPageNumberbox[6];
-        readonly IPropertyManagerPageNumberbox[] flow = new IPropertyManagerPageNumberbox[6];
-        readonly IPropertyManagerPageTextbox[] curve = new IPropertyManagerPageTextbox[6];
-        readonly IPropertyManagerPageNumberbox[] plate = new IPropertyManagerPageNumberbox[6];
+        CheckField auto;
+        readonly NumberField[] box = new NumberField[6];
+        readonly ComboField[] kind = new ComboField[6];
+        readonly NumberField[] temp = new NumberField[6];
+        readonly NumberField[] eps = new NumberField[6];
+        readonly NumberField[] htc = new NumberField[6];
+        readonly NumberField[] flow = new NumberField[6];
+        readonly TextField[] curve = new TextField[6];
+        readonly NumberField[] plate = new NumberField[6];
         readonly DomainView view;
 
         /// <summary>The conditions a face can take, in the combo's order.</summary>
@@ -147,9 +147,9 @@ namespace Foamtools.SolidWorksAddin
 
         protected override void OnShown() => Draw();
         protected override void OnClosing() => view.Dispose();
-        public override void OnCheckboxCheck(int Id, bool Checked) => Draw();
-        public override void OnNumberboxChanged(int Id, double Value) { if (Id < 100) Draw(); }
-        public override void OnComboboxSelectionChanged(int Id, int Item) => Draw();
+        protected override void CheckChanged(int id, bool on) => Draw();
+        protected override void NumberChanged(int id, double value) { if (id < 100) Draw(); }
+        protected override void ComboChanged(int id, int item) => Draw();
 
         protected override bool Commit()
         {
@@ -157,17 +157,17 @@ namespace Foamtools.SolidWorksAddin
             int[] kinds = Enumerable.Range(0, 6).Select(KindOf).ToArray();
             if (kinds.Count(x => x == 3) > 1)
             {
-                Session.Warn("Computational domain: one face at most is the mounting face.");
+                Warn("Computational domain: one face at most is the mounting face.");
                 return false;
             }
             if (kinds.Contains(4) && c.Radiation)
             {
-                Session.Warn("Computational domain: an outer wall with a heat transfer coefficient isn't supported with radiation yet (General settings).");
+                Warn("Computational domain: an outer wall with a heat transfer coefficient isn't supported with radiation yet (General settings).");
                 return false;
             }
             if (Enumerable.Range(0, 6).Any(k => kinds[k] == 4 && !(htc[k].Value > 0)))
             {
-                Session.Warn("Computational domain: an outer wall's heat transfer coefficient must be above 0.");
+                Warn("Computational domain: an outer wall's heat transfer coefficient must be above 0.");
                 return false;
             }
             var curves = new List<double[]>[6];
@@ -177,23 +177,23 @@ namespace Foamtools.SolidWorksAddin
                 curves[k] = FanCurve.Parse(curve[k].Text, out string why);
                 if (curves[k] == null)
                 {
-                    Session.Warn($"Computational domain: the fan curve of face {Choices.FaceText(Choices.Faces[k])}: {why}.");
+                    Warn($"Computational domain: the fan curve of face {Choices.FaceText(Choices.Faces[k])}: {why}.");
                     return false;
                 }
             }
             if (kinds.Any(x => x >= 5) && c.Radiation)
             {
-                Session.Warn("Computational domain: inlets aren't supported with radiation yet (General settings).");
+                Warn("Computational domain: inlets aren't supported with radiation yet (General settings).");
                 return false;
             }
             if (Enumerable.Range(0, 6).Any(k => (kinds[k] == 5 || kinds[k] == 6) && !(flow[k].Value > 0)))
             {
-                Session.Warn("Computational domain: an inlet's velocity or mass flow must be above 0.");
+                Warn("Computational domain: an inlet's velocity or mass flow must be above 0.");
                 return false;
             }
             if (!kinds.Contains(0))
             {
-                Session.Warn("Computational domain: leave one face open; the air around the bodies needs it for its pressure.");
+                Warn("Computational domain: leave one face open; the air around the bodies needs it for its pressure.");
                 return false;
             }
             if (auto.Checked) c.DomainMin = c.DomainMax = null;
@@ -202,7 +202,7 @@ namespace Foamtools.SolidWorksAddin
                 double[] v = box.Select(n => n.Value / 1000).ToArray();
                 if (Enumerable.Range(0, 3).Any(i => v[i] >= v[3 + i]))
                 {
-                    Session.Warn("Computational domain: each min must be below its max.");
+                    Warn("Computational domain: each min must be below its max.");
                     return false;
                 }
                 c.DomainMin = v.Take(3).ToArray();

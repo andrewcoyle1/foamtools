@@ -225,6 +225,14 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
+- **Add-in 0.20.1 (branch `wip-2026-12-10`):** SOLIDWORKS crashed on OK of the
+  Two-resistor component page (its performance log and crash dump: `get_Text` of a page
+  text box read in `OnClose` ran the command's close and idle notifications and freed the
+  control mid-read). Pages now keep every text, number, check and combo value as its change
+  handler reports it (`Fields.cs`), `OnClose` reads only those and the selection boxes, and
+  warnings wait for `AfterClose`. Compare hides an output not in one mesh and 0 in the others.
+  Checker 338 PASS. Not yet tried in SOLIDWORKS: whether a number typed and OK'd at once
+  is kept (the help says OnNumberboxChanged reports changes; untested for typing).
 - **Flow Simulation parity, overnight 10-11 Dec 2026 (branch `wip-2026-12-10`, committed,
   not pushed; WSL v2412 only, nothing on the Mac or in SOLIDWORKS):** cht-steady **0.25.0**,
   add-in **0.20.0**. Two-resistor components (0.21.0, two_resistor_stack), heat transfer

@@ -264,6 +264,16 @@ namespace Foamtools.SolidWorksAddin
                     }
                     else row.Notes[i] = res.Absent.Any(r => r.Name == n) ? "not in the mesh" : "not an output";
                 }
+                // Not in one mesh and nothing (0) in the others: a boundary none of the
+                // cases has. Results read before `absent` (9 Dec 2026) list such outputs as 0.
+                if (!row.Equation && row.Notes.Contains("not in the mesh")
+                    && Enumerable.Range(0, cols.Count).All(i => cols[i].Results == null || row.Notes[i] == "not in the mesh"
+                                                                || (row.Values[i] is double v && v == 0)))
+                {
+                    if (k < goalCount) goalCount--;
+                    order.RemoveAt(k--);
+                    continue;
+                }
                 rows.Add(row);
             }
             if (with.Count > 0)

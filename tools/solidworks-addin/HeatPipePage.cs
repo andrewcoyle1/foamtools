@@ -19,8 +19,8 @@ namespace Foamtools.SolidWorksAddin
     public sealed class HeatPipePage : Page
     {
         readonly HeatPipeChoice original;  // null: a new heat pipe
-        readonly IPropertyManagerPageTextbox name;
-        readonly IPropertyManagerPageNumberbox r, k;
+        readonly TextField name;
+        readonly NumberField r, k;
         readonly IPropertyManagerPageLabel area;
 
         /// <param name="key">The heat pipe edited, or null: a new one.</param>
@@ -79,19 +79,19 @@ namespace Foamtools.SolidWorksAddin
             string key = (name.Text ?? "").Trim();
             if (!SourceChoice.ValidName(key))
             {
-                Session.Warn("Heat pipe: a name of letters, digits and _ (a letter first).");
+                Warn("Heat pipe: a name of letters, digits and _ (a letter first).");
                 return false;
             }
             if (c.HeatPipes.Any(x => x.Key == key.ToLowerInvariant() && x != original))
             {
-                Session.Warn($"Heat pipe: there is already one named {key}.");
+                Warn($"Heat pipe: there is already one named {key}.");
                 return false;
             }
             string pipe = Picked(1).FirstOrDefault();
             var heatIn = Picked(2).Where(b => b != pipe).Distinct().ToList();
             if (pipe == null || heatIn.Count == 0)
             {
-                Session.Warn("Heat pipe: pick its body and the bodies at its heat-in faces; nothing changed.");
+                Warn("Heat pipe: pick its body and the bodies at its heat-in faces; nothing changed.");
                 return false;
             }
             if (Facts.HasFacts)
@@ -99,30 +99,30 @@ namespace Foamtools.SolidWorksAddin
                 var apart = heatIn.Where(b => Facts.ContactOf(pipe, b) == null).ToList();
                 if (apart.Count > 0)
                 {
-                    Session.Warn($"Heat pipe: {string.Join(", ", apart)} don't touch {pipe} (the import found no flat contact).");
+                    Warn($"Heat pipe: {string.Join(", ", apart)} don't touch {pipe} (the import found no flat contact).");
                     return false;
                 }
             }
             if (c.HeatPipes.Any(x => x.Body == pipe && x != original))
             {
-                Session.Warn($"Heat pipe: {pipe} is already one.");
+                Warn($"Heat pipe: {pipe} is already one.");
                 return false;
             }
             if (c.Components.Any(x => x.Body == pipe))
             {
-                Session.Warn($"Heat pipe: {pipe} is a two-resistor component.");
+                Warn($"Heat pipe: {pipe} is a two-resistor component.");
                 return false;
             }
             var clash = c.Contacts.Where(x => (x.A == pipe && heatIn.Contains(x.B)) || (x.B == pipe && heatIn.Contains(x.A))).ToList();
             if (clash.Count > 0)
             {
-                Session.Warn($"Heat pipe: {pipe} has a contact resistance with {string.Join(", ", clash.Select(x => x.A == pipe ? x.B : x.A))}; "
+                Warn($"Heat pipe: {pipe} has a contact resistance with {string.Join(", ", clash.Select(x => x.A == pipe ? x.B : x.A))}; "
                              + "the Effective Thermal Resistance takes its place. Delete it first (Contact resistances in the study tree).");
                 return false;
             }
             if (c.Bodies.TryGetValue(pipe, out BodyChoice bc) && bc.Material != null)
             {
-                Session.Warn($"Heat pipe: {pipe} has a material chosen ({bc.Material}); a heat pipe's is its own. Delete it first (Solid materials).");
+                Warn($"Heat pipe: {pipe} has a material chosen ({bc.Material}); a heat pipe's is its own. Delete it first (Solid materials).");
                 return false;
             }
             var hp = new HeatPipeChoice

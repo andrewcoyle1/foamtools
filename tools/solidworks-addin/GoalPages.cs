@@ -15,7 +15,7 @@ namespace Foamtools.SolidWorksAddin
     [ComVisible(true)]
     public sealed class VolumeGoalsPage : Page
     {
-        readonly IPropertyManagerPageCheckbox max, mean;
+        readonly CheckField max, mean;
 
         public VolumeGoalsPage(ISession s, IModelDoc2 doc, Study study, IEnumerable<string> pick = null)
             : base(s, doc, study, "Volume goals")
@@ -40,7 +40,7 @@ namespace Foamtools.SolidWorksAddin
             var picked = Picked(1);
             if (picked.Count == 0)
             {
-                Session.Warn("Volume goals: no bodies picked; nothing changed.");
+                Warn("Volume goals: no bodies picked; nothing changed.");
                 return false;
             }
             GoalNames.Set(Choices, picked.Select(b => GoalNames.MaxT(Choices, b)), max.Checked);
@@ -54,8 +54,8 @@ namespace Foamtools.SolidWorksAddin
     [ComVisible(true)]
     public sealed class ContactGoalsPage : Page
     {
-        readonly IPropertyManagerPageCombobox other;
-        readonly IPropertyManagerPageCheckbox heat, temperature;
+        readonly ComboField other;
+        readonly CheckField heat, temperature;
         readonly IPropertyManagerPageLabel area;
         readonly List<string> others = new List<string>();  // per item: null (body B) or an air region
 
@@ -104,7 +104,7 @@ namespace Foamtools.SolidWorksAddin
             string a = Picked(1).FirstOrDefault();
             if (a == null)
             {
-                Session.Warn("Contact goals: pick body A.");
+                Warn("Contact goals: pick body A.");
                 return false;
             }
             string air = others[Math.Max(0, (int)other.CurrentSelection)];
@@ -115,12 +115,12 @@ namespace Foamtools.SolidWorksAddin
                 string b = Picked(2).FirstOrDefault();
                 if (b == null || b == a)
                 {
-                    Session.Warn("Contact goals: pick body B (or choose the air).");
+                    Warn("Contact goals: pick body B (or choose the air).");
                     return false;
                 }
                 if (Facts.HasFacts && Facts.ContactOf(a, b) == null)
                 {
-                    Session.Warn($"Contact goals: {a} and {b} don't touch (the import found no flat contact between them).");
+                    Warn($"Contact goals: {a} and {b} don't touch (the import found no flat contact between them).");
                     return false;
                 }
                 rb = GoalNames.Region(Choices, b);
@@ -137,7 +137,7 @@ namespace Foamtools.SolidWorksAddin
     [ComVisible(true)]
     public sealed class GlobalGoalsPage : Page
     {
-        readonly List<IPropertyManagerPageCheckbox> checks = new List<IPropertyManagerPageCheckbox>();
+        readonly List<CheckField> checks = new List<CheckField>();
 
         public GlobalGoalsPage(ISession s, IModelDoc2 doc, Study study) : base(s, doc, study, "Global goals")
         {
@@ -166,8 +166,8 @@ namespace Foamtools.SolidWorksAddin
     public sealed class EquationGoalPage : Page
     {
         readonly string editing;  // the goal's name when editing one
-        readonly IPropertyManagerPageTextbox name, expression;
-        readonly IPropertyManagerPageCombobox unit;
+        readonly TextField name, expression;
+        readonly ComboField unit;
         readonly IPropertyManagerPageLabel value;
         readonly IPropertyManagerPageListbox outputs;
         readonly List<string> candidates;
@@ -217,9 +217,14 @@ namespace Foamtools.SolidWorksAddin
             catch (Exception) { /* a convenience: no failure into SOLIDWORKS */ }
         }
 
-        public override void OnTextboxChanged(int Id, string Text)
+        protected override void TextChanged(int id, string text)
         {
-            if (Id == 11) ShowValue();
+            if (id == 11) ShowValue();
+        }
+
+        protected override void ComboChanged(int id, int item)
+        {
+            if (id == 12) ShowValue();
         }
 
         void ShowValue()
@@ -244,14 +249,14 @@ namespace Foamtools.SolidWorksAddin
             string why = GoalNames.CheckEquation(Choices, n, x, editing, candidates, out string warning);
             if (why != null)
             {
-                Session.Warn("Equation goal: " + why);
+                Warn("Equation goal: " + why);
                 return false;
             }
             var goal = new EquationGoal { Name = n, Expression = x, Unit = Units[Math.Max(0, (int)unit.CurrentSelection)] };
             int at = Choices.EquationGoals.FindIndex(g => g.Name == editing);
             if (editing != null && at >= 0) Choices.EquationGoals[at] = goal;
             else Choices.EquationGoals.Add(goal);
-            if (warning != null) Session.Warn($"Equation goal \"{n}\" saved; {warning}.");
+            if (warning != null) Warn($"Equation goal \"{n}\" saved; {warning}.");
             return true;
         }
     }

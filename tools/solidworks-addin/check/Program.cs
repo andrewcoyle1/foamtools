@@ -78,6 +78,8 @@ static class Program
         Expect(MaterialChoice.ParseK("55, 55, 2")?.Length == 3 && MaterialChoice.ParseK("200")?[0] == 200
                && MaterialChoice.ParseK("1, 2") == null && MaterialChoice.ParseK("-3") == null, "k parsed: one or three positive values");
 
+        CheckPageFields();
+
         // 2. the choices file
         Directory.CreateDirectory(work);
         var study = new Study(Path.Combine(work, "Model One.SLDPRT"), "Config A");
@@ -710,6 +712,48 @@ static class Program
         return WhatIf.Load(w.FilePath(study));
     }
 
+    // 1b. the pages' controls: values kept as they change, never read as the page closes.
+    // SOLIDWORKS crashed in IPropertyManagerPageTextbox.get_Text called from OnClose (10
+    // Dec 2026); every page holds its text, number, check and combo boxes as fields that
+    // keep the value (Fields.cs), and warns through the page (shown after it closes). The
+    // sources are read for that: no page may hold a bare control again.
+    static void CheckPageFields([System.Runtime.CompilerServices.CallerFilePath] string self = "")
+    {
+        string dir = Path.GetDirectoryName(Path.GetDirectoryName(self));
+        if (!File.Exists(Path.Combine(dir ?? "", "Pages.cs"))) { Console.WriteLine("(page sources not found, skipped)"); return; }
+        var bare = new System.Text.RegularExpressions.Regex(@"IPropertyManagerPage(Textbox|Numberbox|Checkbox|Combobox)\b");
+        var bad = new List<string>();
+        int pages = 0;
+        foreach (string f in Directory.GetFiles(dir, "*.cs"))
+        {
+            string name = Path.GetFileName(f);
+            if (name == "Fields.cs") continue;
+            string src = File.ReadAllText(f);
+            if (name == "Pages.cs")
+            {
+                int at = src.IndexOf("class GeneralPage", StringComparison.Ordinal);
+                string helpers = src.Substring(0, at);
+                // the base class: bare controls only in the helpers' casts (and its comments)
+                foreach (string line in helpers.Split('\n'))
+                    if (bare.IsMatch(line) && !line.Contains(")Add(g, id") && !line.TrimStart().StartsWith("///"))
+                        bad.Add("Pages.cs base: " + line.Trim());
+                src = src.Substring(at);
+            }
+            if (!System.Text.RegularExpressions.Regex.IsMatch(src, @":\s*Page\b")) continue;
+            pages += System.Text.RegularExpressions.Regex.Matches(src, @"class \w+ : Page\b").Count;
+            foreach (string line in src.Split('\n'))
+            {
+                if (bare.IsMatch(line)) bad.Add(name + ": " + line.Trim());
+                if (line.Contains("Session.Warn(")) bad.Add(name + " (warn through the page): " + line.Trim());
+                if (System.Text.RegularExpressions.Regex.IsMatch(line, @"override void On(Checkbox|Combobox|Numberbox|Textbox)"))
+                    bad.Add(name + " (override CheckChanged etc.): " + line.Trim());
+            }
+        }
+        Expect(pages >= 13 && bad.Count == 0,
+               $"{pages} pages hold no bare text/number/check/combo control and warn through the page"
+               + (bad.Count > 0 ? ": " + string.Join(" | ", bad) : ""));
+    }
+
     // 20. Compare (Flow Simulation's Compare, Delta mode): the configuration's studies and a
     // What If's design points as columns; values and differences from a reference, goals
     // first, outputs a column lacks noted; the table and CSV; the window drawn and driven.
@@ -756,6 +800,27 @@ static class Program
                $"{any.Name}: {Compare.ValueText(any, 0)} °C, the other study {Compare.DeltaText(any, 1, 0)}, design point 2 {Compare.DeltaText(any, 3, 0)}");
         Expect(row.Values[1] == null && row.Notes[1] == "not in the mesh" && Compare.DeltaText(row, 1, 0) == "" && row.Notes[5] == "no results",
                $"{t.Name}, absent in the other study: \"{row.Notes[1]}\"; a column without results: \"{row.Notes[5]}\"");
+        {
+            // not in one mesh and 0 in the other (results read before `absent` list such
+            // outputs as 0): a boundary neither case has, not listed; one with a value is
+            var two = pick.Take(2).ToList();
+            var zero = two[0].Results.Rows.First(r => !r.IsEquation && !r.IsTemperature);
+            var gone = two[1].Results.Rows.First(r => r.Name == zero.Name);
+            double was = zero.Value;
+            zero.Value = 0;
+            two[1].Results.Rows.Remove(gone);
+            two[1].Results.Absent.Add(gone);
+            var hidden = Compare.Rows(two);
+            zero.Value = 1.5;
+            var listed = Compare.Rows(two);
+            zero.Value = was;
+            two[1].Results.Absent.Remove(gone);
+            two[1].Results.Rows.Add(gone);
+            var kept = listed.FirstOrDefault(r => r.Name == zero.Name);
+            Expect(!hidden.Any(r => r.Name == zero.Name) && kept != null && kept.Notes[1] == "not in the mesh"
+                   && hidden.Any(r => r.Name == t.Name) && hidden.Count == listed.Count - 1 && hidden.Last().Balance,
+                   $"{zero.Name}: 0 in the reference and not in the other mesh: not listed ({hidden.Count} rows); 1.5 W there: listed, \"{kept?.Notes[1]}\"");
+        }
         int firstOther = rows.FindIndex(r => !r.Goal && !r.Balance);
         Expect(rows.Take(firstOther < 0 ? rows.Count : firstOther).All(r => r.Goal) && rows.Last().Balance
                && rows.Where(r => r.Goal).All(r => r.Equation || Results.IsGoal(r.Name, w.Outputs.Count > 0 ? w.Outputs : new List<string> { "T_max_*" })),

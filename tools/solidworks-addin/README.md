@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.20.0)
+# foamtools add-in for SOLIDWORKS (0.20.1)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -222,7 +222,9 @@ What If's named by design point, with what it changes in the tooltip); *Add swee
 adds another. One ticked column is the reference ("delta to this"): the others show
 their value and the difference from it. Rows: equation goals, then goals (a What If's
 output parameters; else the studies' goals, all of them), then every other output, then
-the energy balance mismatch; outputs the mesh lacks in a column say `not in the mesh`.
+the energy balance mismatch; outputs the mesh lacks in a column say `not in the mesh`,
+and (0.20.1) one that no column has a value other than 0 for isn't listed: a boundary none
+of the cases has (results read before 9 Dec 2026 list such outputs as 0, not absent).
 Temperatures in °C, differences in K, heat in W. *Highlight min/max* marks each row's
 lowest (blue) and highest (red) value. A column without results says why in the header;
 *Update results* pulls what isn't here (a sweep once for all its cases) and reads it
@@ -358,6 +360,8 @@ same path needs no new registration.
 
 ## Checking without SOLIDWORKS
 
+Section 1b (0.20.1): the pages' sources: every page holds its text, number, check and combo boxes as fields that keep their values (`Fields.cs`), overrides `CheckChanged` etc. rather than SOLIDWORKS' handlers, and warns through the page (no bare control, no `Session.Warn`, read from the files by the checker). Section 20 also: an output not in one mesh and 0 in the other isn't listed; at 1.5 W it is.
+
 Section 29 (0.20.0): Compare across configurations and documents: a second configuration's study and another document's (made beside the export, each with choices and a results.json moved by +1.5 K and -2.0 K), found from the document's foamtools folder, a configuration's folder and another document's; this configuration's own left out; a folder that isn't foamtools' refused; the window's Add other configurations and Add studies from a folder (2 added unticked, none twice), ticked, the differences read across (+1.50 K, -2.00 K).
 
 Section 28 (0.19.0): heat pipes: a body touching another made a heat pipe (its chosen material and that contact's resistance taken out first), 0.25 K/W: the choices read back (k 50000 left as the default), one taking heat from itself dropped, the config's material `heat_pipe_hp1` at k 50000 on the body's region and R'' = 0.25 K/W x the contact area, `foamtools check`, the tree's Heat pipes group (its double click opens the Heat pipe page) and Delete.
@@ -457,7 +461,15 @@ with an enable method returning 0 or 1, `AddCommandTab`); the pages, "Create
 PropertyManager Page" and "Select Multiple Objects for Selection Boxes"
 (`CreatePropertyManagerPage` with an `IPropertyManagerPage2Handler9`, selection boxes
 filtered to `swSelSOLIDBODIES` (and `swSelFACES` on the radiative surface page) with a
-mark each); a picked face's area, display triangles and closest point by `IFace2.GetArea`,
+mark each). OK reads no control (0.20.1): SOLIDWORKS crashed on 10 Dec 2026 in
+`IPropertyManagerPageTextbox.get_Text` called from `OnClose` (the two-resistor page; its
+performance log and crash dump: the read ran the command's close and idle notifications and
+freed the control under it). The help's `OnClose` remark says an add-in can do no real work
+there. So each text, number, check and combo box keeps its value as
+`OnTextboxChanged`, `OnNumberboxChanged` (and `OnNumberBoxTrackingCompleted`),
+`OnCheckboxCheck` and `OnComboboxSelectionChanged` report it (a combo's `Item`, since the
+help says `CurrentSelection` may not hold it yet), `OnClose` reads those and the selection
+boxes only, and warnings wait for `AfterClose`. A picked face's area, display triangles and closest point by `IFace2.GetArea`,
 `GetTessTriangles`, `GetClosestPointOn`, a component's point moved into the assembly as
 "Transform Point from Component Space to Assembly Space Example (C#)"
 (`GetMathUtility`, `CreatePoint`, `MultiplyTransform(IComponent2.Transform2)`); the tree, `IModelViewManager.

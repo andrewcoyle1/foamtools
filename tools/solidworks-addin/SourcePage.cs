@@ -14,8 +14,8 @@ namespace Foamtools.SolidWorksAddin
     public sealed class SourcePage : Page
     {
         readonly SourceChoice original;  // null: a new source
-        readonly IPropertyManagerPageTextbox name;
-        readonly IPropertyManagerPageNumberbox power;
+        readonly TextField name;
+        readonly NumberField power;
 
         /// <param name="key">The source edited, or null: a new one.</param>
         /// <param name="pickFaces">Faces selected when the page opened: they go into the box.</param>
@@ -56,25 +56,25 @@ namespace Foamtools.SolidWorksAddin
             string key = (name.Text ?? "").Trim();
             if (!SourceChoice.ValidName(key))
             {
-                Session.Warn("Surface source: a name of letters, digits and _ (a letter first).");
+                Warn("Surface source: a name of letters, digits and _ (a letter first).");
                 return false;
             }
             if (c.Sources.Any(x => x.Name == key && x != original))
             {
-                Session.Warn($"Surface source: there is already one named {key}.");
+                Warn($"Surface source: there is already one named {key}.");
                 return false;
             }
             var faces = Bodies.SelectedFaces(Session.App, Doc, 1, Facts, out List<string> unknown);
             if (unknown.Count > 0)
-                Session.Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
+                Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
             if (faces.Count == 0)
             {
-                Session.Warn("Surface source: no faces picked; nothing changed.");
+                Warn("Surface source: no faces picked; nothing changed.");
                 return false;
             }
             if (!(power.Value > 0))
             {
-                Session.Warn("Surface source: the power must be above 0 W (to take a source out, delete it in the study tree).");
+                Warn("Surface source: the power must be above 0 W (to take a source out, delete it in the study tree).");
                 return false;
             }
             var source = new SourceChoice

@@ -18,8 +18,8 @@ namespace Foamtools.SolidWorksAddin
     public sealed class ComponentPage : Page
     {
         readonly ComponentChoice original;  // null: a new component
-        readonly IPropertyManagerPageTextbox name;
-        readonly IPropertyManagerPageNumberbox power, thetaJc, thetaJb;
+        readonly TextField name;
+        readonly NumberField power, thetaJc, thetaJb;
 
         /// <param name="key">The component edited, or null: a new one.</param>
         /// <param name="pickFaces">Faces selected when the page opened: they go into the top box.</param>
@@ -71,45 +71,45 @@ namespace Foamtools.SolidWorksAddin
             string key = (name.Text ?? "").Trim();
             if (!SourceChoice.ValidName(key))
             {
-                Session.Warn("Two-resistor component: a name of letters, digits and _ (a letter first).");
+                Warn("Two-resistor component: a name of letters, digits and _ (a letter first).");
                 return false;
             }
             if (c.Components.Any(x => x.Key == key.ToLowerInvariant() && x != original))
             {
-                Session.Warn($"Two-resistor component: there is already one named {key}.");
+                Warn($"Two-resistor component: there is already one named {key}.");
                 return false;
             }
             var top = Bodies.SelectedFaces(Session.App, Doc, 1, Facts, out List<string> unknown);
             var bottom = Bodies.SelectedFaces(Session.App, Doc, 2, Facts, out List<string> unknown2);
             unknown.AddRange(unknown2);
             if (unknown.Count > 0)
-                Session.Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown.Distinct()));
+                Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown.Distinct()));
             if (top.Count == 0 || bottom.Count == 0)
             {
-                Session.Warn("Two-resistor component: pick its top face and its bottom face; nothing changed.");
+                Warn("Two-resistor component: pick its top face and its bottom face; nothing changed.");
                 return false;
             }
             var bodies = top.Concat(bottom).Select(f => f.Body).Distinct().ToList();
             if (bodies.Count > 1)
             {
-                Session.Warn("Two-resistor component: its top and bottom faces are on one body (the package), not "
+                Warn("Two-resistor component: its top and bottom faces are on one body (the package), not "
                              + string.Join(", ", bodies) + ".");
                 return false;
             }
             string body = bodies[0];
             if (c.Components.Any(x => x.Body == body && x != original))
             {
-                Session.Warn($"Two-resistor component: {body} is already one.");
+                Warn($"Two-resistor component: {body} is already one.");
                 return false;
             }
             if (c.Contacts.Any(x => x.A == body || x.B == body))
             {
-                Session.Warn($"Two-resistor component: {body} has a contact resistance; θJC and θJB take its place. Delete it first (Contact resistances in the study tree).");
+                Warn($"Two-resistor component: {body} has a contact resistance; θJC and θJB take its place. Delete it first (Contact resistances in the study tree).");
                 return false;
             }
             if (!(thetaJc.Value > 0) || !(thetaJb.Value > 0))
             {
-                Session.Warn("Two-resistor component: θJC and θJB must be above 0 K/W.");
+                Warn("Two-resistor component: θJC and θJB must be above 0 K/W.");
                 return false;
             }
             FaceChoice Plain(FaceChoice f) { var r = f.Copy(); r.Emissivity = null; r.Surface = null; r.Note = ""; return r; }

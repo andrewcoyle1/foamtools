@@ -16,8 +16,8 @@ namespace Foamtools.SolidWorksAddin
     public sealed class OuterWallPage : Page
     {
         readonly OuterWallChoice original;  // null: a new one
-        readonly IPropertyManagerPageTextbox name;
-        readonly IPropertyManagerPageNumberbox htc, fluid;
+        readonly TextField name;
+        readonly NumberField htc, fluid;
 
         /// <param name="key">The wall edited, or null: a new one.</param>
         /// <param name="pickFaces">Faces selected when the page opened: they go into the box.</param>
@@ -60,25 +60,25 @@ namespace Foamtools.SolidWorksAddin
             string key = (name.Text ?? "").Trim();
             if (!SourceChoice.ValidName(key))
             {
-                Session.Warn("Outer wall: a name of letters, digits and _ (a letter first).");
+                Warn("Outer wall: a name of letters, digits and _ (a letter first).");
                 return false;
             }
             if (c.OuterWalls.Any(x => x.Name.ToLowerInvariant() == key.ToLowerInvariant() && x != original))
             {
-                Session.Warn($"Outer wall: there is already one named {key}.");
+                Warn($"Outer wall: there is already one named {key}.");
                 return false;
             }
             var faces = Bodies.SelectedFaces(Session.App, Doc, 1, Facts, out List<string> unknown);
             if (unknown.Count > 0)
-                Session.Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
+                Warn("Faces of bodies not in the last export (run 1 Geometry, or show the body): " + string.Join(", ", unknown));
             if (faces.Count == 0)
             {
-                Session.Warn("Outer wall: no faces picked; nothing changed.");
+                Warn("Outer wall: no faces picked; nothing changed.");
                 return false;
             }
             if (!(htc.Value > 0))
             {
-                Session.Warn("Outer wall: the heat transfer coefficient must be above 0 (to take a wall out, delete it in the study tree).");
+                Warn("Outer wall: the heat transfer coefficient must be above 0 (to take a wall out, delete it in the study tree).");
                 return false;
             }
             var wall = new OuterWallChoice
