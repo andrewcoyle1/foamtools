@@ -225,6 +225,20 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
+- **Flow Simulation parity, overnight 10-11 Dec 2026 (branch `wip-2026-12-10`, committed,
+  not pushed; WSL v2412 only, nothing on the Mac or in SOLIDWORKS):** cht-steady **0.25.0**,
+  add-in **0.20.0**. Two-resistor components (0.21.0, two_resistor_stack), heat transfer
+  coefficients on domain faces and face groups (0.22.0, convective_faces), goal plots
+  (`foamtools history`, Goal plot tab), `foamtools report` (one HTML page), velocity and
+  mass-flow inlets (0.23.0, forced_channel, forced_channel_mass), external inlet fans with
+  a curve (0.24.0, fan_channel), perforated plates (0.25.0, perforated_column), Goal
+  Optimization (secant with a bisection safeguard), heat pipes (choices `heat_pipes`: k
+  50000 + R x heat-in contact area, heat_pipe_bar), Compare across configurations and
+  other documents' studies. All seven problems VERIFIED in WSL with fixtures; checker
+  336 PASS; pytest 807 passed. Parked on branches, the user's call: k-omega SST
+  (`wip-2026-12-10-sst`: turbulent_channel dp -12.8 % vs 8 %) and porous zones
+  (`wip-2026-12-10-porous`: porous_column dp -0.72 %, mesh-dependent). Numbers,
+  decisions, what to try: `docs/plans/2026-12-11-overnight-parity.md`.
 - **Compare and What If, 10 Dec 2026 overnight (uncommitted; add-in 0.10.0; checked
   outside SOLIDWORKS, not yet loaded):** Flow Simulation's Compare (studies and sweep cases
   side by side, Δ to a reference; `Compare.cs`, `CompareForm.cs`) and Parametric Study,
@@ -883,7 +897,10 @@ Verification reference values are generated, never typed: in
 
 - Project work (an electronics enclosure: config, runs, reports) is tracked in
   `CLAUDE.local.md`, git-ignored: no project names or results in this file.
-- Mac runs outstanding: face_emissivity_gap (0.16.0; commands in its README).
+- Mac runs outstanding: face_emissivity_gap (0.16.0; commands in its README), and the
+  night of 10-11 Dec's seven: two_resistor_stack, convective_faces, forced_channel,
+  forced_channel_mass, fan_channel, perforated_column, heat_pipe_bar (commands in
+  `docs/plans/2026-12-11-overnight-parity.md`).
   face_source_wall VERIFIED there at 0.17.0 (9 Dec 2026), the WSL run's digits.
   sealed_cavity, orthotropic_wall_stl, orthotropic_radiating_gap and whitebody_gap
   VERIFIED there at 0.15.0 (9 Dec 2026), the WSL runs' digits.
