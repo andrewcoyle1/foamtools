@@ -471,8 +471,10 @@ static class Program
         var c = study.LoadChoices();
         string config = File.ReadAllText(study.Config);
         var w = WhatIf.New(study, "Ambient & surface", c);
-        Expect(w.Slug == "ambient_surface" && w.Outputs.SequenceEqual(c.AllGoals) && w.SweepName(study) == study.Name + "_ambient_surface",
-               $"a new What If: file {w.Slug}, sweep {w.SweepName(study)}, the study's {c.AllGoals.Count} goals as output parameters");
+        Expect(w.Slug == "ambient_surface" && w.Outputs.SequenceEqual(c.AllGoals)
+               && System.Text.RegularExpressions.Regex.IsMatch(w.SweepName(study), "^ambient_surf_[0-9a-f]{6}$"),
+               $"a new What If: file {w.Slug}, sweep {w.SweepName(study)} (12 characters of its name, a hash), the study's {c.AllGoals.Count} goals as output parameters");
+        CheckSweepNames(study, w);
         var offered = w.Offered(c, facts);
         var bodies = WhatIf.Modelled(c, facts);
         int expected = 2 + bodies.Count(b => c.Bodies.TryGetValue(b, out BodyChoice bc) && bc.PowerW > 0) + (c.Radiation ? bodies.Count : 0)
@@ -760,6 +762,38 @@ static class Program
         Expect(pages >= 13 && bad.Count == 0,
                $"{pages} pages hold no bare text/number/check/combo control and warn through the page"
                + (bad.Count > 0 ? ": " + string.Join(" | ", bad) : ""));
+    }
+
+    // 19b. What If folders short enough for Windows (10 Dec 2026: a study in a OneDrive
+    // project folder, 124 characters deep, made 256-character folders under the 0.20 names
+    // and the sweep failed, WinError 206): the sweep's name is 12 characters of the What
+    // If's and a hash of the study's case name and its own (unique on the run host); a
+    // sweep built under the 0.20 name keeps it; a build whose paths would pass 260
+    // characters is refused before anything is written, unless Windows long paths are on.
+    static void CheckSweepNames(Study study, WhatIf w)
+    {
+        var other = new Study(Path.Combine(Path.GetDirectoryName(study.Document), "Other Part.SLDPRT"), "Config A");
+        var twin = new WhatIf { Name = w.Name, Slug = w.Slug };
+        Expect(twin.SweepName(other) != w.SweepName(study) && twin.SweepName(other).StartsWith("ambient_surf_"),
+               $"the same What If in another document's study: {twin.SweepName(other)}, not {w.SweepName(study)}");
+        string old = Path.Combine(study.CasesDir, w.LongSweepName(study));
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "study.json"), "{}");
+        bool kept = w.SweepName(study) == w.LongSweepName(study);
+        File.Delete(Path.Combine(old, "study.json"));
+        Directory.Delete(old);
+        Expect(kept && w.SweepName(study) != w.LongSweepName(study),
+               $"a sweep built under the 0.20 name keeps it ({w.LongSweepName(study)}); none built: {w.SweepName(study)}");
+        bool longOn = false;
+        using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\FileSystem"))
+            longOn = k?.GetValue("LongPathsEnabled") is int v && v == 1;
+        string deepDoc = Path.Combine(Path.GetDirectoryName(study.Document), new string('d', 60), new string('e', 60), "Deep Model.SLDPRT");
+        var deep = new Study(deepDoc, "Config A", "A study with a long name");
+        var dw = new WhatIf { Name = "x", Slug = "x", Points = { new DesignPoint() } };
+        string tooDeep = dw.PathProblem(deep), shallow = w.PathProblem(study);
+        Expect(shallow == null && (longOn ? tooDeep == null : tooDeep != null && tooDeep.Contains("260")),
+               longOn ? "Windows long paths are on: no path limit checked"
+                      : $"a study {Path.GetFullPath(deep.Folder).Length} characters deep: refused before building (\"{tooDeep}\"); this one ({Path.GetFullPath(study.Folder).Length}) passes");
     }
 
     // 20. Compare (Flow Simulation's Compare, Delta mode): the configuration's studies and a
@@ -1761,7 +1795,8 @@ static class Program
         Expect(back.ToJson() == text && !text.Contains("\r") && back.Calculations.Count == 2 && back.Parameter.Same(ambient) && back.Goal == g.Goal
                && GoalOptimization.Find(study, g.Slug) != null && WhatIf.Find(study, g.Slug) == null,
                $"saved (LF), loaded, saved: the same file {g.FilePath(study)}; not listed as a What If");
-        Expect(w.Slug == g.Slug + "_s1" && w.Points.Count == 2 && w.SweepName(study) == study.Name + "_" + g.Slug + "_s1",
+        Expect(w.Slug == g.Slug + "_s1" && w.Points.Count == 2 && w.SweepName(study) != new WhatIf { Name = "s2", Slug = g.Slug + "_s2" }.SweepName(study)
+               && w.SweepName(study).Length <= 19,
                $"step 1 as a sweep of its own: {w.SweepName(study)}, its two calculations as design points");
         w.WriteSweep(study, c, facts);
         int code = RunSync(exe, w.BuildSweep(study), study.Folder);

@@ -558,7 +558,7 @@ namespace Foamtools.SolidWorksAddin
         {
             if (runner.Busy) return "A command is running: wait for it (or Stop).";
             if (!File.Exists(s.Config)) return $"No config yet ({s.Config}): run 1 Geometry first.";
-            var problems = w.Problems(s.LoadChoices(settings), s.LoadFacts(), File.ReadAllText(s.Config));
+            var problems = w.Problems(s.LoadChoices(settings), s.LoadFacts(), File.ReadAllText(s.Config), s);
             if (problems.Count > 0) return $"What If \"{w.Name}\": " + string.Join("; ", problems);
             if (w.HasDimensions && Dimensions == null) return "Dimension parameters need SOLIDWORKS (the add-in's own dimensions): not here.";
             return null;
@@ -732,7 +732,7 @@ namespace Foamtools.SolidWorksAddin
             if (runner.Busy) return "A command is running: wait for it (or Stop).";
             if (watched != null) return $"Following the run of {Running(watched, watchedWhatIf)}: Stop following it first.";
             if (!File.Exists(s.Config)) return $"No config yet ({s.Config}): run 1 Geometry first.";
-            var problems = g.Problems(s.LoadChoices(settings), s.LoadFacts(), File.ReadAllText(s.Config));
+            var problems = g.Problems(s.LoadChoices(settings), s.LoadFacts(), File.ReadAllText(s.Config), s);
             if (problems.Count > 0) return $"Goal Optimization \"{g.Name}\": " + string.Join("; ", problems);
             if (g.Parameter.IsDimension) return $"Goal Optimization \"{g.Name}\": a dimension as the input variable isn't offered yet.";
             return null;

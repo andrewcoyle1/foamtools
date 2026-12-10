@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.20.2)
+# foamtools add-in for SOLIDWORKS (0.20.3)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -168,8 +168,18 @@ host queues the design points), then `status` every minute until the queue ends,
 cases\<sweep>` and `results` for each design point (one failing doesn't stop the rest),
 and the Compare window opens with the study as the reference and the design points beside
 it. *Compare results* opens it any time. Problems (a value out of range, a contact the
-config has no interface for, a body the study doesn't model) are listed under the tabs
-and keep Build and Run greyed out.
+config has no interface for, a body the study doesn't model, case paths past Windows'
+260 characters) are listed under the tabs and keep Build and Run greyed out.
+
+The sweep's name (its folder in `cases`, its cases `<sweep>_dp1` ...; 0.20.3) is the What
+If's name cut to 12 characters and 6 hex digits of a hash of the study's case name and
+the What If's, `tray_paint_3fa9c2` say: unique on the run host, and short, since it is in
+every case's path twice and a study's folder can be deep (a OneDrive project folder put
+the 0.20 name, the study's case name and the What If's, at 256-character folders and the
+sweep failed). A sweep built under the 0.20 name keeps it. Unless Windows long paths are
+on (`LongPathsEnabled`), a build whose case files would pass 259 characters (the design
+points' folders plus the longest path in the study's own case, else 64) is refused
+before anything is written.
 
 **Dimension parameters (untried in SOLIDWORKS).** A What If with dimensions builds each
 design point's geometry first: the dimensions set in the active configuration and the
@@ -359,6 +369,8 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 19b (0.20.3): What If sweep names: 12 characters of the name and a hash (another document's study with the same What If gets another), a sweep built under the 0.20 name keeps it, a study 261 characters deep refused before building, this one passes; Goal Optimization steps get names of their own.
 
 Section 1b (0.20.1): the pages' sources: every page holds its text, number, check and combo boxes as fields that keep their values (`Fields.cs`), overrides `CheckChanged` etc. rather than SOLIDWORKS' handlers, and warns through the page (no bare control, no `Session.Warn`, read from the files by the checker). Section 20 also: an output not in one mesh and 0 in the other isn't listed; at 1.5 W it is.
 

@@ -226,7 +226,7 @@ namespace Foamtools.SolidWorksAddin
 
         /// <summary>What stops it running (empty: nothing): the definition, then the input
         /// variable as a What If would check it at both ends of the range.</summary>
-        public List<string> Problems(Choices c, Facts f, string configText)
+        public List<string> Problems(Choices c, Facts f, string configText, Study s = null)
         {
             var list = new List<string>();
             if (Parameter == null) { list.Add("no input variable"); return list; }
@@ -235,7 +235,7 @@ namespace Foamtools.SolidWorksAddin
             if (!(Deviation > 0)) list.Add("the Maximum Deviation must be above 0");
             if (MaxCalculations < 2 || MaxCalculations > 50) list.Add("the maximum number of calculations: 2 to 50");
             if (list.Count > 0) return list;
-            list.AddRange(StepWhatIf(1, new List<double> { Min, Max }).Problems(c, f, configText));
+            list.AddRange(StepWhatIf(1, new List<double> { Min, Max }).Problems(c, f, configText, s));
             return list;
         }
 

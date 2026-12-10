@@ -225,7 +225,7 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
-- **Add-in 0.20.1-0.20.2 (branch `wip-2026-12-10`):** SOLIDWORKS crashed on OK of the
+- **Add-in 0.20.1-0.20.3 (branch `wip-2026-12-10`):** SOLIDWORKS crashed on OK of the
   Two-resistor component page (its performance log and crash dump: `get_Text` of a page
   text box read in `OnClose` ran the command's close and idle notifications and freed the
   control mid-read). Pages now keep every text, number, check and combo value as its change
@@ -234,8 +234,12 @@ Verification reference values are generated, never typed: in
   Confirmed in SOLIDWORKS by the user: OK no longer crashes. 0.20.2: a page that refuses
   OK stays open with its picks (OnClose raises HRESULT 1, the help's VB.NET example), the
   reason shown after OnClose returns; a two-resistor component takes its body's heat source
-  as its power (the render counts only the component's). Checker 339 PASS. Not yet tried in
-  SOLIDWORKS: 0.20.2, and whether a number typed and OK'd at once is kept.
+  as its power (the render counts only the component's). 0.20.3: a What If's sweep is named
+  12 characters of its name + a 6-hex hash (`tray_paint_3fa9c2`): the 0.20 name (study case
+  name + What If's) in a OneDrive study folder (124 characters deep) made 256-character
+  folders and `study sweep` failed (WinError 206); a build whose paths would pass 259
+  characters is refused first (unless LongPathsEnabled). Checker 342 PASS. Not yet tried in
+  SOLIDWORKS: 0.20.2-0.20.3, and whether a number typed and OK'd at once is kept.
 - **Flow Simulation parity, overnight 10-11 Dec 2026 (branch `wip-2026-12-10`, committed,
   not pushed; WSL v2412 only, nothing on the Mac or in SOLIDWORKS):** cht-steady **0.25.0**,
   add-in **0.20.0**. Two-resistor components (0.21.0, two_resistor_stack), heat transfer

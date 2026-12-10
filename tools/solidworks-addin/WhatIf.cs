@@ -275,7 +275,7 @@ namespace Foamtools.SolidWorksAddin
     /// variables with their variations, output parameters (goals) and the design points, kept
     /// in &lt;study&gt;\whatif\&lt;name&gt;.whatif.json. Built as a foamtools sweep: a variant per design
     /// point (dp1, dp2 ...) of the study's rendered config, written to
-    /// whatif\&lt;name&gt;.sweep.yaml and built into cases\&lt;study&gt;_&lt;name&gt;\; with dimension
+    /// whatif\&lt;name&gt;.sweep.yaml and built into cases\&lt;sweep&gt;\ (<see cref="SweepName"/>); with dimension
     /// parameters each design point's geometry is exported and rendered into
     /// whatif\&lt;name&gt;\dp&lt;k&gt;\, and its variant starts from that config. No SOLIDWORKS here.
     /// </summary>
@@ -293,12 +293,37 @@ namespace Foamtools.SolidWorksAddin
         public static string Dir(Study s) => Path.Combine(s.Folder, Folder);
         public string FilePath(Study s) => Path.Combine(Dir(s), Slug + Ext);
         public string SweepFile(Study s) => Path.Combine(Dir(s), Slug + ".sweep.yaml");
-        /// <summary>The sweep (and its folder in cases\): the study's case name and this one's,
-        /// so two studies' What Ifs never share a folder on the run host.</summary>
+        /// <summary>The sweep (its folder in cases\, its cases &lt;sweep&gt;_dp1 ...): this one's
+        /// name cut to 12 characters and 6 hex digits of a hash of the study's case name and
+        /// this one's, so two studies' What Ifs never share a folder on the run host. Short,
+        /// since the sweep's name is in every case's path twice and a study's folder can be
+        /// deep (a OneDrive project folder: 124 characters before cases\); Windows refuses
+        /// paths past 260 characters (10 Dec 2026: the 0.20 name, the study's case name and
+        /// this one's, made 256-character folders). A sweep built under the 0.20 name keeps it.</summary>
         public string SweepName(Study s)
+        {
+            string old = LongSweepName(s);
+            if (File.Exists(Path.Combine(s.CasesDir, old, "study.json"))) return old;
+            string head = Regex.Replace(Slug.ToLowerInvariant(), "[^a-z0-9_]+", "_").Trim('_');
+            if (head.Length > 12) head = head.Substring(0, 12).TrimEnd('_');
+            if (head.Length == 0 || !char.IsLetter(head[0])) head = "w" + head;
+            return head + "_" + Hash6(s.Name + "/" + Slug);
+        }
+
+        /// <summary>The 0.20 sweep name: the study's case name and this one's.</summary>
+        public string LongSweepName(Study s)
         {
             string n = Regex.Replace((s.Name + "_" + Slug).ToLowerInvariant(), "[^a-z0-9_]+", "_").Trim('_');
             return n.Length > 0 && char.IsLetter(n[0]) ? n : "w_" + n;
+        }
+
+        static string Hash6(string text)
+        {
+            using (var sha = System.Security.Cryptography.SHA1.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+                return string.Concat(h.Take(3).Select(b => b.ToString("x2")));
+            }
         }
         public string SweepDir(Study s) => Path.Combine(s.CasesDir, SweepName(s));
         /// <summary>A design point's variant in the sweep: dp1, dp2 ...; its case &lt;sweep&gt;_dp1.</summary>
@@ -357,6 +382,7 @@ namespace Foamtools.SolidWorksAddin
         {
             if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("give the What If analysis a name");
             string slug = Regex.Replace(name.Trim().ToLowerInvariant(), "[^a-z0-9_]+", "_").Trim('_');
+            if (slug.Length > 24) slug = slug.Substring(0, 24).TrimEnd('_');  // in whatif\<slug>\dp<k>\ paths
             if (slug.Length == 0) slug = "whatif";
             string pick = slug;
             for (int i = 2; File.Exists(Path.Combine(Dir(s), pick + Ext)); i++) pick = slug + "_" + i;
@@ -565,9 +591,10 @@ namespace Foamtools.SolidWorksAddin
         /// <summary>What stops it being built (empty: nothing): no input variables or design
         /// points, a target the study no longer has, a value out of range, a contact the
         /// config has no interface for, too many design points.</summary>
-        public List<string> Problems(Choices c, Facts f, string configText)
+        public List<string> Problems(Choices c, Facts f, string configText, Study s = null)
         {
             var list = new List<string>();
+            if (s != null && PathProblem(s) is string tooLong) list.Add(tooLong);
             if (Parameters.Count == 0) list.Add("no input variables: Add Simulation Parameter (Input Variables tab)");
             if (GroupProblem() is string gp) list.Add(gp);
             if (Parameters.Count > 0 && Points.Count == 0) list.Add("no design points: Refresh (Scenario tab) makes them from the variations");
@@ -610,6 +637,56 @@ namespace Foamtools.SolidWorksAddin
                 }
             }
             return list;
+        }
+
+        /// <summary>Windows' limit: a path of at most 259 characters (MAX_PATH 260 with its
+        /// end), unless long paths are on (LongPathsEnabled, which the foamtools Python
+        /// follows). The design points' case folders plus the longest path inside the study's
+        /// own case (pulled: postProcessing\...), else <see cref="InsideAllowance"/>.</summary>
+        public string PathProblem(Study s)
+        {
+            if (LongPathsOn()) return null;
+            int inside = Math.Max(InsideAllowance, LongestInside(s.Case));
+            int k = Math.Max(0, Points.Count - 1);
+            int n = Path.GetFullPath(CaseDir(s, k)).Length + 1 + inside;
+            if (n <= 259) return null;
+            return $"the design points' case files would reach about {n} characters (cases\\{SweepName(s)}\\{CaseName(s, k)}\\...), past Windows' 260: "
+                   + $"the study's folder is {Path.GetFullPath(s.Folder).Length} characters deep. A shorter folder for the document, or Windows long paths on (LongPathsEnabled), fixes it";
+        }
+
+        /// <summary>Characters inside a case allowed for when the study's own case isn't here:
+        /// postProcessing\&lt;region&gt;\T_&lt;a&gt;_to_&lt;b&gt;\0\surfaceFieldValue.dat with body names of
+        /// about 12 characters.</summary>
+        public const int InsideAllowance = 64;
+
+        static readonly Dictionary<string, int> insideCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The longest path inside a case folder (0 if it isn't there), kept per folder
+        /// and its time: the window asks on every change.</summary>
+        static int LongestInside(string caseDir)
+        {
+            try
+            {
+                if (!Directory.Exists(caseDir)) return 0;
+                string key = caseDir + "|" + Directory.GetLastWriteTimeUtc(caseDir).Ticks;
+                if (insideCache.TryGetValue(key, out int known)) return known;
+                int root = Path.GetFullPath(caseDir).TrimEnd('\\').Length + 1, most = 0;
+                foreach (string f in Directory.EnumerateFiles(caseDir, "*", SearchOption.AllDirectories))
+                    if (f.IndexOf("\\processor", StringComparison.OrdinalIgnoreCase) < 0) most = Math.Max(most, f.Length - root);
+                insideCache[key] = most;
+                return most;
+            }
+            catch (Exception) { return 0; }
+        }
+
+        static bool LongPathsOn()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\FileSystem"))
+                    return k?.GetValue("LongPathsEnabled") is int v && v == 1;
+            }
+            catch (Exception) { return false; }
         }
 
         static string ValueProblem(WhatIfParameter p, double v)
@@ -689,7 +766,7 @@ namespace Foamtools.SolidWorksAddin
         /// problems if there are any.</summary>
         public string SweepYaml(Study s, Choices c, Facts f, string configText)
         {
-            var problems = Problems(c, f, configText);
+            var problems = Problems(c, f, configText, s);
             if (problems.Count > 0) throw new InvalidOperationException(string.Join("\n", problems));
             var interfaces = Interfaces(configText);
             var sb = new StringBuilder();

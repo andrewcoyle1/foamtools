@@ -245,7 +245,7 @@ namespace Foamtools.SolidWorksAddin
                 foreach (string g in candidates.Where(g => !w.Outputs.Contains(g))) outputs.Items.Add(g, false);
 
                 FillGrid();
-                var list = w.Problems(choices, facts, File.Exists(study.Config) ? File.ReadAllText(study.Config, Encoding.UTF8) : "");
+                var list = w.Problems(choices, facts, File.Exists(study.Config) ? File.ReadAllText(study.Config, Encoding.UTF8) : "", study);
                 if (!File.Exists(study.Config)) list.Insert(0, "the study has no config yet: 1 Geometry renders it");
                 problems.Text = list.Count == 0
                     ? $"{w.Points.Count} design point{(w.Points.Count == 1 ? "" : "s")}: Build writes the sweep and builds them; Run queues them on the run host."
