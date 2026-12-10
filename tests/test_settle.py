@@ -297,3 +297,65 @@ def test_watch_lists_moving_rows_first(tmp_path):
     order = [out.index(s) for s in labels]
     assert order == sorted(order), out
     assert "T_mounting_lid" not in out and "(2 absent: optional outputs" in out
+
+
+def _frame_case(case, settle_rows=()):
+    (case / "system").mkdir(parents=True)
+    (case / "system/controlDict").write_text(
+        "application chtMultiRegionSimpleFoam;\nendTime 100;\n", newline="\n"
+    )
+    (case / "log.chtMultiRegionSimpleFoam").write_text(
+        "Time = 5\n\nSolving for fluid region air\n"
+        "DILUPBiCGStab:  Solving for h, Initial residual = 0.001, Final residual = 1e-06, "
+        "No Iterations 3\nMin/max T:300 310\nExecutionTime = 2.5 s  ClockTime = 3 s\n",
+        newline="\n",
+    )
+    (case / "log.remote").write_text("End\n", newline="\n")
+    if settle_rows:
+        (case / ".settle.status").write_text(
+            "16:54:47 iteration 5, window 250 iterations\n"
+            + "".join(
+                f"{label:<28} {state:<8} {'0.1':>10} {'0.02':>10}\n" for label, state in settle_rows
+            ),
+            newline="\n",
+        )
+
+
+def _frame(cases, name):
+    return subprocess.run(
+        [BASH, str(HELPER), "frame", name],
+        env={"FOAM_CASES": str(cases), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytestmark_bash
+def test_frame_is_one_plain_frame_with_key_lines_first(tmp_path):
+    # The add-in's Watch window: '@key value' lines, a blank line, then the dashboard,
+    # once, with no escape codes.
+    cases = tmp_path / "cases"
+    _frame_case(
+        cases / "c", [("T_max_air", "settled"), ("Q_air open_faces", "moving"), ("T_x", "absent")]
+    )
+    r = _frame(cases, "c")
+    assert r.returncode == 0, r.stdout + r.stderr
+    keys, _, body = r.stdout.partition("\n\n")
+    assert keys.splitlines() == ["@state ended", "@case c", "@iteration 5 100", "@settle 1 3"]
+    assert "Iteration 5 / 100" in body and "air" in body and "\033" not in r.stdout
+    assert "--- log.remote, last 3 lines ---" in body
+
+
+@pytestmark_bash
+def test_frame_of_a_study_follows_its_queue(tmp_path):
+    cases = tmp_path / "cases"
+    _frame_case(cases / "s" / "s_dp1")
+    (cases / "s" / "queue.log").write_text("12:00:00 start s_dp1\n", newline="\n")
+    r = _frame(cases, "s")
+    assert r.returncode == 0, r.stdout + r.stderr
+    keys = r.stdout.partition("\n\n")[0].splitlines()
+    assert keys[:3] == ["@queue 1 ended", "@state ended", "@case s_dp1"]
+    # a queue that hasn't started a case yet
+    (cases / "s" / "queue.log").write_text("", newline="\n")
+    r = _frame(cases, "s")
+    assert r.stdout.splitlines()[:2] == ["@queue 0 ended", "@state none"]

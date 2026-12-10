@@ -29,7 +29,7 @@ that live **outside** this repo. Read this file fully before changing anything.
 - The CLI (`src/foamtools/remote.py`, foamtools 0.2.0) moves files and calls
   `foam-remote.sh`, which does the work on the run host (installed there as
   `~/foam-remote.sh` by `foamtools setup`). Commands: `hosts`, `setup`, `push`, `run`
-  (`--clean`, `--command`, `--watch`), `status`, `watch` (`--log`), `settled`, `stop`, `pull`
+  (`--clean`, `--command`, `--watch`), `status`, `watch` (`--log`, `--once`), `settled`, `stop`, `pull`
   (`--to`), `list`, `cat --remote`, `shell`, `mpitest`; all take `--host`. Hosts are in
   `~/.foamtools.yaml` (or `FOAMTOOLS_HOSTS`): `ssh: user@host` (+ `fallback`, tried
   when ssh can't connect: exit 255) or `local: true` (Linux/macOS/WSL: runs the repo's
@@ -225,6 +225,14 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
+- **Add-in 0.21.0, Watch window (branch `wip-2026-12-10`; the user's request 10 Dec 2026):**
+  Flow Simulation's Solver Monitor: `Watch.cs`, every 5 s `foamtools watch <target> --once`
+  (new helper action `frame`: '@state/@case/@iteration/@settle/@queue' lines, a blank line,
+  one dashboard frame, no escapes): state, progress bar, settle count, the dashboard; targets
+  the study's case and every built sweep; opens when a followed run starts; tells the pane
+  when the run ends (pulled at once); Load results, Stop the run…, "Install it (foamtools
+  setup)" for an older helper. **The user must run `foamtools setup`** (the helper changed).
+  Checker 351 PASS; pytest 810 passed. Not yet tried in SOLIDWORKS or against the Mac.
 - **Add-in 0.20.1-0.20.3 (branch `wip-2026-12-10`):** SOLIDWORKS crashed on OK of the
   Two-resistor component page (its performance log and crash dump: `get_Text` of a page
   text box read in `OnClose` ran the command's close and idle notifications and freed the

@@ -11,6 +11,8 @@
 #   foam-remote.sh status <case>               running or not, tail of newest log, memory
 #   foam-remote.sh watch  <case> [log]          dashboard redrawn every 0.5 s until the job ends:
 #                                               step, iteration, residuals, T range; log: raw log
+#   foam-remote.sh frame  <case>               one dashboard frame, plain, with @key lines
+#                                               first (the SOLIDWORKS add-in's Watch window)
 #   foam-remote.sh settled <case>              has every watched output settled? (cases built
 #                                               with stop_when_settled; run stops them itself)
 #   foam-remote.sh mpitest <case>              which Open MPI settings let a parallel run start
@@ -45,7 +47,7 @@ action="${1:-}"
 name="${2:-}"
 cmd="${3:-./Allrun}"
 
-usage() { sed -n '2,25p' "$0"; exit 1; }
+usage() { sed -n '2,26p' "$0"; exit 1; }
 
 # The OpenFOAM disk image isn't mounted after a reboot or when nobody has opened the app.
 # Only on macOS: elsewhere OpenFOAM is installed normally and FOAM_ENV loads it.
@@ -620,6 +622,46 @@ case "$action" in
             fi
             sleep 2
         done
+        ;;
+
+    frame)  # one dashboard frame, plain text, for a program (the SOLIDWORKS add-in's Watch)
+        need_case
+        # '@<key> <value>' lines first, then a blank line, then the frame as 'watch' draws it.
+        if [ -f queue.log ]; then
+            qstate=ended
+            queue_running && qstate=running
+            echo "@queue $(awk '$2 == "start"' queue.log | wc -l | tr -d ' ') $qstate"
+            current=$(queue_current)
+            if [ -z "$current" ] || [ ! -d "$current" ]; then
+                if [ "$qstate" = running ]; then echo "@state starting"; else echo "@state none"; fi
+                echo
+                echo "--- queue.log ---"
+                tail -n 10 queue.log
+                exit 0
+            fi
+            study=$name
+            cd "$current" || exit 1
+            name="$study/$current"
+        fi
+        running=0
+        is_running && running=1
+        if [ "$running" = 1 ]; then state=running
+        elif [ -f log.remote ]; then state=ended
+        else state=none; fi
+        echo "@state $state"
+        echo "@case ${name##*/}"
+        body=$(dash_frame "$running" | expand)
+        printf '%s\n' "$body" | awk '/^Iteration / {
+            if ($3 == "/") print "@iteration " $2 " " $4; else print "@iteration " $2; exit }'
+        [ -f .settle.status ] && tail -n +2 .settle.status \
+            | awk '{ n++ } $(NF - 2) == "moving" { m++ } END { print "@settle " m + 0 " " n + 0 }'
+        echo
+        printf '%s\n' "$body"
+        if [ "$running" = 0 ] && [ -f log.remote ]; then
+            echo
+            echo "--- log.remote, last 3 lines ---"
+            tail -n 3 log.remote
+        fi
         ;;
 
     settled)

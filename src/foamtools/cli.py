@@ -1308,9 +1308,23 @@ def watch(
     log: Annotated[
         bool, typer.Option("--log", help="the raw log instead of the dashboard")
     ] = False,
+    once: Annotated[
+        bool,
+        typer.Option(
+            "--once",
+            help="one frame, plain, '@key value' lines first, then exit (for programs: the "
+            "SOLIDWORKS add-in's Watch window)",
+        ),
+    ] = False,
 ) -> None:
     """Follow a running case (or a study's queue) until it ends; Ctrl+C stops watching,
     not the run."""
+    if once and log:
+        typer.echo("--once or --log, not both", err=True)
+        raise typer.Exit(1)
+    if once:
+        _helper(_host(host), ["frame", _name(target)])
+        return
     _helper(_host(host), ["watch", _name(target)] + (["log"] if log else []), tty=True)
 
 

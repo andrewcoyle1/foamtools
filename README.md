@@ -99,7 +99,7 @@ hosts:
 
 `foamtools setup [--host H]` installs the helper (`foam-remote.sh`) on the host; run it
 again after the helper changes. Then `push`, `run` (`--clean`, `--command`, `--watch`), `status`,
-`watch` (`--log`), `settled`, `stop`, `pull` (`--to`), `list`, `cat --remote`, `shell`
+`watch` (`--log`; `--once`: one plain frame, for programs), `settled`, `stop`, `pull` (`--to`), `list`, `cat --remote`, `shell`
 and `mpitest` all take `--host`. A case keeps its folder name on the host; `push` and `pull` replace
 the folder at the other end and keep the old one as `<name>.previous`. A case that
 still holds a run (pushed again after a pull) needs `run --clean` to start from scratch:

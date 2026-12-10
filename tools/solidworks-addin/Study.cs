@@ -269,7 +269,7 @@ namespace Foamtools.SolidWorksAddin
         public string ReportPath => Path.Combine(Folder, "report.html");
         public string ResultsPath => Path.Combine(Folder, "results.json");
 
-        string CaseArg => Path.Combine("cases", ConfigName() ?? Name);
+        public string CaseArg => Path.Combine("cases", ConfigName() ?? Name);
 
         /// <summary>A gravity direction as the draft takes it: -y, +z, ...</summary>
         public static bool IsGravity(string g) => Regex.IsMatch(g ?? "", "^[+-]?[xyz]$");

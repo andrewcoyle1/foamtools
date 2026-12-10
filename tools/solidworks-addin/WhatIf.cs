@@ -850,7 +850,7 @@ namespace Foamtools.SolidWorksAddin
 
         public string[] BuildSweep(Study s) => new[] { "study", "sweep", Rel(s, SweepFile(s)), "--out", "cases", "--overwrite" };
 
-        string SweepArg(Study s) => Path.Combine("cases", SweepName(s));
+        public string SweepArg(Study s) => Path.Combine("cases", SweepName(s));
 
         public string[] Push(Study s) => OnHost(s, "push", SweepArg(s));
         public string[] Run(Study s) => OnHost(s, "run", SweepArg(s), "--clean");

@@ -308,6 +308,7 @@ static class Program
         CheckHeatPipes(exe, study, facts, given != null);
         CheckCompareElsewhere(study, res, work);
         CheckGoalOptimization(exe, study, facts);
+        CheckWatch(study);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
         Application.EnableVisualStyles();
@@ -762,6 +763,67 @@ static class Program
         Expect(pages >= 13 && bad.Count == 0,
                $"{pages} pages hold no bare text/number/check/combo control and warn through the page"
                + (bad.Count > 0 ? ": " + string.Join(" | ", bad) : ""));
+    }
+
+    // 21. The Watch window (0.21.0; Flow Simulation's Solver Monitor): `foamtools watch
+    // --once` (foam-remote.sh frame) every few seconds: '@key value' lines, a blank line,
+    // the dashboard. Parsed, shown: state, progress, settle, ssh's notes kept out of the
+    // frame; the end said once; an older helper offers `foamtools setup`; the targets are
+    // the study's case and its built sweeps.
+    static void CheckWatch(Study study)
+    {
+        var running = new[]
+        {
+            "@queue 1 running", "@state running", "@case sw_dp1", "@iteration 1234 10000", "@settle 3 62", "",
+            "s/sw_dp1   chtMultiRegionSimpleFoam   running 0:12:34   8 processes",
+            "step: log.chtMultiRegionSimpleFoam   (written 1 s ago)", "",
+            "Iteration 1234 / 10000  [####..........................]  12.3 %   3.2 it/s   to endTime 0:45:39", "",
+            "region           kind    target         h    p_rgh  T min K  T max K", "",
+        };
+        var f = WatchFrame.Parse(running);
+        Expect(f.State == "running" && f.Case == "sw_dp1" && f.Iteration == 1234 && f.EndTime == 10000 && f.Moving == 3 && f.Watched == 62
+               && f.QueueStarted == 1 && f.QueueRunning == true && !f.Over && f.Body[0].StartsWith("s/sw_dp1") && f.Body.Last().StartsWith("region")
+               && f.Progress == "Iteration 1234 / 10000   12.3 %   3.2 it/s   to endTime 0:45:39",
+               $"a running sweep's frame parsed: case {f.Case}, iteration {f.Iteration} of {f.EndTime}, settle {f.Moving} of {f.Watched} moving, queue at {f.QueueStarted}; \"{f.Progress}\"");
+        var usage = new[] { "# foam-remote.sh - lives on the run host", "#   foam-remote.sh run    <case> [\"command\"]   start a job" };
+        Expect(WatchFrame.Parse(usage).OldHelper && !WatchFrame.Parse(running).OldHelper && WatchFrame.Parse(new string[0]).State == null,
+               "an older foam-remote.sh (its usage, no '@' lines) is told apart from a frame and from no answer");
+
+        var target = new WatchTarget { Title = "What If \"x\" (2 design points)", Arg = @"cases\sw", Dir = Path.Combine(study.CasesDir, "sw"), Cases = 2, WhatIf = new WhatIf { Name = "x" } };
+        string built = Path.Combine(study.CasesDir, "sw_check");
+        Directory.CreateDirectory(built);
+        File.WriteAllText(Path.Combine(built, "study.json"), "{\"cases\": [{\"name\": \"sw_check_a\"}, {\"name\": \"sw_check_b\"}]}");
+        var list = WatchTarget.List(study, WhatIf.All(study));
+        File.Delete(Path.Combine(built, "study.json"));
+        Directory.Delete(built);
+        var said = new List<WatchTarget>();
+        using (var form = new WatchForm(study, list, target, () => null, () => null, t => { }, t => said.Add(t)))
+        {
+            form.CreateControl();
+            Expect(form.Target != null && form.Target.Dir == target.Dir, $"the target asked for is picked though not built here ({form.Target?.Title})");
+            form.ShowLines(running, new[] { "banner exchange: Connection to UNKNOWN port -1: Connection aborted", "(couldn't reach me@primary)" }, 0);
+            Expect(form.StateText == "Running · design point 1 of 2 (sw_dp1)" && form.Bar == 123 && form.ProgressText.StartsWith("Iteration 1234 / 10000")
+                   && form.SettleText.Contains("3 of 62") && form.NoteText.Contains("couldn't reach") && !form.BodyText.Contains("banner")
+                   && form.BodyText.Contains("region") && form.CanStop && !form.CanLoad && said.Count == 0,
+                   $"running: \"{form.StateText}\", bar {form.Bar}/1000, \"{form.SettleText}\"; ssh's notes under it, not in the frame: \"{form.NoteText}\"");
+            form.ShowLines(new[] { "@state running", "@case sw_dp1", "", "s/sw_dp1   Allrun   running 0:01:10", "step: log.snappyHexMesh   (written 3 s ago)" }, new string[0], 0);
+            Expect(form.Bar == -1 && form.ProgressText.StartsWith("step: log.snappyHexMesh") && form.SettleText == "",
+                   $"meshing: a moving bar, \"{form.ProgressText}\"");
+            var done = new[] { "@queue 2 ended", "@state ended", "@case sw_dp2", "@iteration 5339 10000", "@settle 0 62", "", "s/sw_dp2   chtMultiRegionSimpleFoam   finished" };
+            form.ShowLines(done, new string[0], 0);
+            form.ShowLines(done, new string[0], 0);
+            Expect(form.StateText.StartsWith("Finished · design point 2 of 2 (sw_dp2)") && form.CanLoad && !form.CanStop && form.Bar == 533
+                   && form.SettleText.StartsWith("Settle: all 62") && said.Count == 1 && said[0] == form.Target,
+                   $"ended: \"{form.StateText}\", Load results on, the pane told once ({said.Count})");
+            form.ShowLines(usage, new[] { "" }, 1);
+            Expect(form.OffersSetup && form.StateText.Contains("older"), "an older helper: \"" + form.StateText + "\", Install it (foamtools setup) offered");
+            form.ShowLines(new string[0], new[] { "ssh: connect to host primary port 22: Operation timed out" }, 255);
+            Expect(form.NoteText.StartsWith("Can't reach the run host: ssh: connect") && !form.OffersSetup,
+                   "the host out of reach: \"" + form.NoteText + "\"");
+        }
+        Expect(list.Count > 0 && list[0].Title == "sw_check (2 cases)" && list[0].Arg == @"cases\sw_check" && list[0].Sweep
+               && list.All(t => t.Arg.StartsWith("cases")),
+               "targets here: " + string.Join("; ", list.Select(t => t.Title + " = " + t.Arg)));
     }
 
     // 19b. What If folders short enough for Windows (10 Dec 2026: a study in a OneDrive

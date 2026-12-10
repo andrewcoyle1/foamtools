@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.20.3)
+# foamtools add-in for SOLIDWORKS (0.21.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -288,6 +288,7 @@ energy balance isn't closed. The header says how many TODO the config still has.
 | 3 Build | `build <name>.yaml --out cases --overwrite` (asks first if the case holds a run) |
 | 4 Run… | the Run dialog: then (check, build,) `push cases\<name>`, `run cases\<name> --clean --host <h>` |
 | Status | `status cases\<name>` |
+| Watch | the Watch window (below) |
 | 5 Pull | `pull cases\<name>` |
 | 6 Results | `results cases\<name> --json results.json`, then the goal table |
 | 7 ParaView | `paraview cases\<name>`: the pulled case in ParaView (every region at the last time, coloured by T in °C) for slices, contours, flow lines and surface temperatures (0.9.0; ParaView installed separately, from paraview.org). To reuse a view of your own: save it in ParaView (File > Save State) and open another case of the same geometry with `foamtools paraview cases\<name> --state <file.pvsm>` |
@@ -298,6 +299,32 @@ the next run), processes (saved into the choices), "Check and build the case fir
 "Load the results when it finishes": the pane then asks `status` every minute and, once
 the job has ended, pulls and reads the results into the goal table (Stop stops
 following, not the job).
+
+### The Watch window (0.21.0)
+
+Flow Simulation's Solver Monitor for a run on the host: Watch on the tab or in the pane,
+and it opens by itself when a run (the study's, a What If's, a Goal Optimization step's)
+starts with "Load the results when it finishes". Every 5 s it asks `foamtools watch
+<target> --once` (the helper's `frame`: '@key value' lines, then one frame of the
+dashboard `foamtools watch` draws in a terminal) and shows:
+
+- the state: running, a What If's design point k of n and its case, finished, between
+  cases of a queue, not started;
+- a progress bar and the line "Iteration 1234 / 10000, 12.3 %, 3.2 it/s, to endTime
+  0:45:39" (a moving bar and the step's log while meshing);
+- the settle check: how many of the watched outputs are still moving (the run stops
+  itself once none are);
+- the dashboard: the step, latest initial residuals and T range per region, the settle
+  rows (moving first), the end of log.remote once it has ended.
+
+"Run of" picks what to watch: the study's case and every sweep built in its `cases`
+folder, newest first. ssh's notes (the direct cable not answering, the fallback address
+used) show under the state, not in the frame; a host out of reach is tried again every
+10 s. Once the run has ended it stops asking (Refresh asks again), tells the pane (a run
+being followed is pulled at once, not at its next minute) and offers Load results (a What
+If's design points into Compare; the study's case into the goal table). Stop the run…
+is `foamtools stop` (asked first). A host whose `foam-remote.sh` predates `frame` gets
+"Install it (foamtools setup)". Closing the window doesn't stop the run.
 
 The goal table: every output, goals ticked and first, temperatures in °C, the change over
 the last write interval, the energy balance and whether the run finished. Ticking an

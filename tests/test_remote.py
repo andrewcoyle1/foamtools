@@ -604,3 +604,17 @@ def test_a_read_only_folder_is_removed(tmp_path):
     os.chmod(air, stat.S_IREAD | stat.S_IEXEC)
     base.remove_tree(case)
     assert not case.exists()
+
+
+@needs_bash
+def test_watch_once_prints_one_frame(fake_host, tmp_path, capfd):
+    # the add-in's Watch window polls this: '@key value' lines, then the frame, then exit
+    runner.invoke(app, ["setup"])
+    case = make_case(tmp_path / "pc")
+    assert runner.invoke(app, ["push", str(case)]).exit_code == 0
+    capfd.readouterr()
+    assert runner.invoke(app, ["watch", "case_1", "--once"]).exit_code == 0
+    out = capfd.readouterr().out
+    assert "@state " in out and "@case case_1" in out and "\033" not in out
+    result = runner.invoke(app, ["watch", "case_1", "--once", "--log"])
+    assert result.exit_code == 1 and "not both" in result.output

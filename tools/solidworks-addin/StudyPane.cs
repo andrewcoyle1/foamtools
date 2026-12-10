@@ -79,6 +79,7 @@ namespace Foamtools.SolidWorksAddin
             top.Controls.Add(Row(
                 Step("4 Run…", "Where and how: build, send the case to the run host, start it from scratch, load the results when it ends", OpenRun),
                 Step("Status", "Where the run is: iteration, residuals, settle", () => RunSteps(Cmd("status", s => s.Status()))),
+                Step("Watch", "A live view of the run on the host (Flow Simulation's Solver Monitor): step, iteration and time left, the settle check, residuals; every few seconds", () => OpenWatch()),
                 Step("5 Pull", "Bring the results back (logs, postProcessing, foamtools.json)", () => RunSteps(Cmd("pull", s => s.Pull()))),
                 Step("6 Results", "The goal table: outputs, goals first, and the energy balance", () =>
                     RunSteps(Cmd("results", s => s.Results(), after: ShowResults))),
@@ -412,6 +413,70 @@ namespace Foamtools.SolidWorksAddin
             runState.Text = $"Run of {Running(s, w)}: started {DateTime.Now:HH:mm}; checked every minute, results loaded when it ends (Stop: stop following)";
             watchTimer.Start();
             stopButton.Enabled = true;
+            if (OpenWatchWindows) OpenWatch(s, TargetOf(s, w));
+        }
+
+        // --- the Watch window (Flow Simulation's Solver Monitor) ---------------------
+
+        /// <summary>Whether starting a run opens the Watch window (the checker turns it off).</summary>
+        public static bool OpenWatchWindows = true;
+
+        WatchForm watchForm;
+
+        /// <summary>What a run of the study's case (<paramref name="w"/> null) or a What If's
+        /// sweep is watched as.</summary>
+        static WatchTarget TargetOf(Study s, WhatIf w) => w == null
+            ? new WatchTarget { Title = $"The study's case ({Path.GetFileName(s.Case)})", Arg = s.CaseArg, Dir = Path.GetFullPath(s.Case) }
+            : new WatchTarget
+            {
+                Title = $"What If \"{w.Name}\" ({w.Points.Count} design point{(w.Points.Count == 1 ? "" : "s")})",
+                Arg = w.SweepArg(s), Dir = Path.GetFullPath(w.SweepDir(s)), Cases = w.Points.Count, WhatIf = w,
+            };
+
+        static bool SameDir(string a, string b) =>
+            string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The Watch window for the active study (or <paramref name="s"/>): the run
+        /// being followed, else <paramref name="pick"/>, else the newest built case or sweep.</summary>
+        public void OpenWatch(Study s = null, WatchTarget pick = null)
+        {
+            if (s == null) { shownDoc = null; RefreshDoc(); s = study; }
+            if (s == null) return;
+            if (pick == null && watched != null && watched.Folder == s.Folder) pick = TargetOf(watched, watchedWhatIf);
+            if (watchForm != null && !watchForm.IsDisposed && watchForm.Tag as string == s.Folder)
+            {
+                if (pick != null) watchForm.Select(pick);
+                if (watchForm.WindowState == FormWindowState.Minimized) watchForm.WindowState = FormWindowState.Normal;
+                watchForm.Activate();
+                return;
+            }
+            watchForm?.Close();
+            var list = WatchTarget.List(s, WhatIf.All(s));
+            if (pick != null && !list.Any(t => SameDir(t.Dir, pick.Dir))) list.Insert(0, pick);
+            if (list.Count == 0) { Append("Nothing built to watch yet: 3 Build (or a What If's Build), then 4 Run…."); return; }
+            if (s.Host == null) s.Host = HostSetting();
+            watchForm = new WatchForm(s, list, pick, () => Runner.FindFoamtools(exePath.Text.Trim()), () => s.Host ?? HostSetting(),
+                                      t => LoadWatched(s, t), t => WatchEnded(s, t)) { Tag = s.Folder };
+            watchForm.Show(this);
+        }
+
+        /// <summary>The Watch window saw the run end: the run being followed is pulled now,
+        /// not at its next minute.</summary>
+        void WatchEnded(Study s, WatchTarget t)
+        {
+            if (watched != null && watched.Folder == s.Folder && SameDir(TargetOf(watched, watchedWhatIf).Dir, t.Dir)) WatchTick();
+        }
+
+        /// <summary>Load results in the Watch window: the run being followed as its end
+        /// would; else a What If's design points into Compare, a sweep pulled, the study's
+        /// case pulled into the goal table.</summary>
+        void LoadWatched(Study s, WatchTarget t)
+        {
+            if (runner.Busy) { Append("A command is running: wait for it (or Stop), then Load results again."); return; }
+            if (watched != null && watched.Folder == s.Folder && SameDir(TargetOf(watched, watchedWhatIf).Dir, t.Dir)) { WatchTick(); return; }
+            if (t.WhatIf != null) RunSteps(s, ok => CompareWhatIf(s, t.WhatIf), WhatIfResultSteps(s, t.WhatIf).ToArray());
+            else if (t.Sweep) RunSteps(s, Cmd("pull", x => string.IsNullOrEmpty(x.Host) ? new[] { "pull", t.Arg } : new[] { "pull", t.Arg, "--host", x.Host }));
+            else RunSteps(s, Cmd("pull", x => x.Pull()), Cmd("results", x => x.Results(), after: ShowResults));
         }
 
         void StopWatching(string why)
@@ -986,6 +1051,7 @@ namespace Foamtools.SolidWorksAddin
             {
                 poll.Dispose();
                 watchTimer.Dispose();
+                watchForm?.Close();
                 runner.Stop();
                 probe.Stop();
             }
