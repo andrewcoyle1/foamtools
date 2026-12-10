@@ -23,12 +23,17 @@ namespace Foamtools.SolidWorksAddin
     /// AddCommands with swCommandTabButton_TextBelow).
     /// The tab's buttons in sections, as Flow Simulation's (the user's choice, 10 Dec 2026):
     /// a section starts a new tab box (ICommandTab.AddSeparator(box, the button's ID): "the
-    /// tab box is split into two", the help); a category is a flyout (help: "Create Flyouts
-    /// in the CommandManager Example (C#)"; ICommandManager.CreateFlyoutGroup2(UserID, Title,
-    /// ToolTip, Hint, MainIconList, IconList, Callback, Update), IFlyoutGroup.AddCommandItem(
-    /// Name, Hint, ImageListIndex, Callback, Update), FlyoutType, CmdID; on the tab with
-    /// swCommandTabButton_SimpleFlyout). A flyout item whose update returns 0 is hidden, and
-    /// the flyout button is as enabled as its items (the help's CreateFlyoutGroup2 remarks).
+    /// tab box is split into two", the help); a category is a flyout, made as the help's
+    /// "Create Flyouts in the CommandManager Example (C#)" makes its one: CreateFlyoutGroup2(
+    /// UserID, Title, ToolTip = Title, Hint, the command group's MainIconList and IconList,
+    /// its callback, its enable) with no items; the callback fills it (RemoveAllCommandItems,
+    /// AddCommandItem(Name, Hint, ImageListIndex into the command group's icons, Callback,
+    /// an enable returning 1), FlyoutType Simple); its enable is the command group's
+    /// HasEnabledButton; on the tab TextBelow | swCommandTabButton_ActionFlyout. The first
+    /// try (0.22.0) departed from the example (items added once at start-up, an empty
+    /// callback, the simple style, icon strips of its own, CmdEnable on the items): SOLIDWORKS
+    /// said "An invalid argument was encountered" at each call of the flyouts' callback, idle
+    /// or on any click (its performance log, 10 Dec 2026), the cause not found.
     /// </summary>
     public sealed class Commands
     {
@@ -153,6 +158,7 @@ namespace Foamtools.SolidWorksAddin
         public static Flyout[] Flyouts => Tab.SelectMany(b => b.Buttons).OfType<Flyout>().ToArray();
 
         readonly ICommandManager manager;
+        ICommandGroup group;
         bool created;
         readonly System.Collections.Generic.List<int> flyouts = new System.Collections.Generic.List<int>();
 
@@ -164,7 +170,7 @@ namespace Foamtools.SolidWorksAddin
             string[] main = Icons.Strips(new[] { ("f", Blue) }, "main");
 
             int errors = 0;
-            var group = manager.CreateCommandGroup2(GroupId, Title, "OpenFOAM thermal cases from this model",
+            group = manager.CreateCommandGroup2(GroupId, Title, "OpenFOAM thermal cases from this model",
                                                     "foamtools: OpenFOAM thermal cases", -1, true, ref errors);
             if (group == null) throw new InvalidOperationException($"CreateCommandGroup2 failed (error {errors})");
             group.IconList = strips;
@@ -178,29 +184,22 @@ namespace Foamtools.SolidWorksAddin
             group.Activate();
             created = true;
 
-            // the flyouts (an earlier session's first: its IDs are stale)
+            // the flyouts, as the help's example: made empty, filled by their callbacks (Fill)
             var flyoutIds = new System.Collections.Generic.Dictionary<Flyout, int>();
             Flyout[] all = Flyouts;
             for (int k = 0; k < all.Length; k++)
             {
                 Flyout fo = all[k];
-                int id = FlyoutIds + k;
-                if (manager.GetFlyoutGroup(id) != null) manager.RemoveFlyoutGroup(id);
-                var fg = manager.CreateFlyoutGroup2(id, fo.Name, fo.Tip, fo.Tip,
-                                                    Icons.Strips(new[] { (fo.Glyph, fo.Color) }, $"flyout{k}_main"),
-                                                    Icons.Strips(fo.Items.Select(i => (i.Glyph, i.Color)).ToArray(), $"flyout{k}"),
-                                                    "CmdFlyout", "CmdEnable");
+                var fg = manager.CreateFlyoutGroup2(FlyoutIds + k, fo.Name, fo.Name, fo.Tip, main, strips,
+                                                    "CmdFlyout" + k, "CmdFlyoutEnable");
                 if (fg == null) continue;
-                flyouts.Add(id);
-                for (int i = 0; i < fo.Items.Length; i++)
-                    fg.AddCommandItem(fo.Items[i].Name, fo.Items[i].Tip, i, fo.Items[i].Callback, "CmdEnable");
-                fg.FlyoutType = (int)swCommandFlyoutStyle_e.swCommandFlyoutStyle_Simple;
+                flyouts.Add(FlyoutIds + k);
                 flyoutIds[fo] = fg.CmdID;
             }
 
             // the tab: every button in one box, split before each section's first
             int below = (int)swCommandTabButtonTextDisplay_e.swCommandTabButton_TextBelow;
-            int flyout = below | (int)swCommandTabButtonFlyoutStyle_e.swCommandTabButton_SimpleFlyout;
+            int flyout = below | (int)swCommandTabButtonFlyoutStyle_e.swCommandTabButton_ActionFlyout;
             var ids = new System.Collections.Generic.List<int>();
             var text = new System.Collections.Generic.List<int>();
             var starts = new System.Collections.Generic.List<int>();
@@ -228,6 +227,21 @@ namespace Foamtools.SolidWorksAddin
                 foreach (int id in starts) box = tab.AddSeparator(box, id) ?? box;
             }
         }
+
+        /// <summary>The flyout's callback (CmdFlyout<k>): its items, as the help's updateBtns.</summary>
+        public void Fill(int k)
+        {
+            if (!created || k < 0 || k >= Flyouts.Length) return;
+            IFlyoutGroup fg = manager.GetFlyoutGroup(FlyoutIds + k);
+            if (fg == null) return;
+            fg.RemoveAllCommandItems();
+            foreach (Command c in Flyouts[k].Items)
+                fg.AddCommandItem(c.Name, c.Tip, Array.FindIndex(Items, x => x.Callback == c.Callback), c.Callback, "CmdFlyoutItemEnable");
+            fg.FlyoutType = (int)swCommandFlyoutStyle_e.swCommandFlyoutStyle_Simple;
+        }
+
+        /// <summary>The flyouts' enable, as the help's FlyoutEnable: the command group's.</summary>
+        public int FlyoutEnable() => created && group != null && group.HasEnabledButton ? 1 : 0;
 
         public void Remove()
         {

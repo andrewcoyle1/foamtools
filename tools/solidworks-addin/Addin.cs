@@ -435,8 +435,15 @@ namespace Foamtools.SolidWorksAddin
         public void CmdContactGoals() => OnActive((d, s) => InsertGoal(d, s, GoalKind.Contact));
         public void CmdGlobalGoals() => OnActive((d, s) => InsertGoal(d, s, GoalKind.Global));
 
-        /// <summary>A flyout on the tab opened: its items are fixed (Commands.Tab), nothing to do.</summary>
-        public void CmdFlyout() { }
+        // the tab's flyouts (Commands.Flyouts, in order): each callback fills its list, its
+        // enable is the command group's, its items always enabled (the help's flyout example)
+        public void CmdFlyout0() => commands?.Fill(0);
+        public void CmdFlyout1() => commands?.Fill(1);
+        public void CmdFlyout2() => commands?.Fill(2);
+        public void CmdFlyout3() => commands?.Fill(3);
+        public void CmdFlyout4() => commands?.Fill(4);
+        public int CmdFlyoutEnable() => commands?.FlyoutEnable() ?? 0;
+        public int CmdFlyoutItemEnable() => 1;
 
         public void CmdRun() => OnActive((d, s) => { ShowPane(); pane?.OpenRun(); });
         public void CmdResults() => OnActive((d, s) => { ShowPane(); pane?.LoadResults(); });

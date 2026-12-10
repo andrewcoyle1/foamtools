@@ -239,8 +239,14 @@ Verification reference values are generated, never typed: in
   34.4.1.1011 and the installed help's "Create Flyouts in the CommandManager" example):
   Boundary condition, Heat source, Electronics, Goals, Parametric study. The body heat
   source page is now "Volume source". No choices or config change. Checker 363 PASS; pytest
-  812 passed.
-  Not yet tried in SOLIDWORKS: the flyouts and sections (untried API here).
+  812 passed. In SOLIDWORKS (the user, 10 Dec 2026): tree and sections right, but "An invalid
+  argument was encountered" at every call of the flyouts' callback (idle and on any click;
+  its performance log) and the flyouts labelled with their tooltips. The first flyouts had
+  departed from the help's example (items added at start-up, an empty callback, the simple
+  style, own icon strips); now made exactly as the example (empty, filled by their callback
+  `CmdFlyout<k>`, the command group's icons, enable = HasEnabledButton, items always enabled,
+  ActionFlyout, tooltip = title). Not yet tried in SOLIDWORKS. Lesson: with a SOLIDWORKS API
+  nothing here can run, copy the help's example exactly; change only what's needed.
 - **Add-in 0.21.0, Watch window (branch `wip-2026-12-10`; the user's request 10 Dec 2026):**
   Flow Simulation's Solver Monitor: `Watch.cs`, every 5 s `foamtools watch <target> --once`
   (new helper action `frame`: '@state/@case/@iteration/@settle/@queue' lines, a blank line,

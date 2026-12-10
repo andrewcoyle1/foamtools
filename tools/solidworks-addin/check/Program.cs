@@ -1165,10 +1165,14 @@ static class Program
         var boxes = Commands.Tab.Select(b => b.Name).ToList();
         var buttons = Commands.Tab.SelectMany(b => b.Buttons).ToList();
         var flyouts = Commands.Flyouts;
-        var callbacks = Commands.Items.Select(x => x.Callback).Concat(new[] { "CmdEnable", "CmdFlyout" }).ToList();
+        // each flyout k is filled by CmdFlyout<k> (the help's example: made empty, filled by its callback)
+        var callbacks = Commands.Items.Select(x => x.Callback)
+            .Concat(new[] { "CmdEnable", "CmdFlyoutEnable", "CmdFlyoutItemEnable" })
+            .Concat(Enumerable.Range(0, flyouts.Length).Select(k => "CmdFlyout" + k)).ToList();
         var missing = callbacks.Where(cb => typeof(Addin).GetMethod(cb, Type.EmptyTypes) == null).ToList();
         Expect(boxes.SequenceEqual(new[] { "Study", "Input data", "Goals", "Run", "Results" }) && buttons.Count == 20 && flyouts.Length == 5
-               && Commands.Items.Length == Commands.Items.Select(x => x.Callback).Distinct().Count() && missing.Count == 0,
+               && Commands.Items.Length == Commands.Items.Select(x => x.Callback).Distinct().Count() && missing.Count == 0
+               && typeof(Addin).GetMethod("CmdFlyout" + flyouts.Length) == null,
                $"tab: {buttons.Count} buttons in {boxes.Count} sections ({string.Join(", ", boxes)}), {flyouts.Length} flyouts, "
                + $"{Commands.Items.Length} commands each once, every callback public" + (missing.Count > 0 ? "; MISSING " + string.Join(", ", missing) : ""));
         string Fly(string name) => string.Join(", ", flyouts.First(f => f.Name == name).Items.Select(x => x.Name));
