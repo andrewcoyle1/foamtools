@@ -149,8 +149,31 @@ def write_fields(
         # flow: flowRateInletVelocity massFlowRate (rhoPorousSimpleFoam/angledDuct). T
         # fixedValue and p_rgh fixedFluxPressure as tutorial buoyantSimpleFoam/comfortHotRoom
         # (its inlet: U fixedValue, T fixedValue 290, p_rgh fixedFluxPressure).
-        T_bc[name] = {"type": "fixedValue", "value": condition.T_K}
         p_bc[name] = {"type": "calculated", "value": p0}
+        if condition.type == "fan_inlet":
+            # 0.24.0, Flow Simulation's External Inlet Fan. fanPressure on p_rgh, direction
+            # in, the curve an inline table (tutorial incompressible/pimpleFoam/RAS/
+            # TJunctionFan/0.orig/p; `type table; values`: combustion/rhoReactingFoam/
+            # groundAbsorption/0.orig/T): total pressure p0 + rise(Q), Q = sum(phi/rho);
+            # static p_rgh = p0 + rise - rho|U|^2/2 on inflow faces (v2412
+            # totalPressureFvPatchScalarField.C). p0 0: ambient air drawn in has the
+            # ambient density, so p_rgh = p - rho_a g.x is the rise over still ambient air
+            # at every height. U and T as an open face (still ambient air coming in).
+            T_amb = cfg.physics.ambient.T_K  # type: ignore[attr-defined]
+            T_bc[name] = {"type": "inletOutlet", "inletValue": T_amb, "value": T_amb}
+            U_bc[name] = {"type": "pressureInletOutletVelocity", "value": [0.0, 0.0, 0.0]}
+            prgh_bc[name] = {
+                "type": "fanPressure",
+                "direction": "in",
+                "fanCurve": {
+                    "type": "table",
+                    "values": [[q, dp] for q, dp in condition.curve_m3_per_s_Pa],
+                },
+                "p0": ("uniform", 0.0),
+                "value": p0,
+            }
+            return
+        T_bc[name] = {"type": "fixedValue", "value": condition.T_K}
         if condition.type == "velocity_inlet":
             U_bc[name] = {
                 "type": "surfaceNormalFixedValue",
@@ -188,7 +211,7 @@ def write_fields(
             else:  # a solid's piece of an open domain face (stl mode): adiabatic
                 wall(bname, {"type": "zeroGradient"})
             continue
-        if b.condition.type in ("velocity_inlet", "mass_flow_inlet"):
+        if b.condition.type in ("velocity_inlet", "mass_flow_inlet", "fan_inlet"):
             if fluid and own:
                 inlet(bname, b.condition)
             else:  # a solid's piece of the face (stl mode): adiabatic

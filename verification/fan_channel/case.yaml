@@ -1,0 +1,57 @@
+# forced_channel driven by an external inlet fan (a fan curve) instead of a set speed.
+# Numbers here must match analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: fan_channel
+description: >
+  2D channel of air, 5 mm between two plates at 310 K and 1 m long, a fan drawing
+  still ambient air (300 K) in, leaving through an open face. No gravity.
+  The flow settles where the fan curve meets the channel's exact Poiseuille drop.
+
+materials:
+  air_benchmark:
+    phase: gas
+    model: ideal_gas
+    molar_mass_kg_per_kmol: 28.96
+    mu_Pa_s: 1.8e-05
+    Pr: 0.71
+    cp_J_per_kgK: 1007.0
+
+geometry: { mode: blocks }
+
+regions:
+  channel:
+    type: fluid
+    material: air_benchmark
+    box_m: [[0.0, 0.0, 0.0], [0.005, 1.0, 0.001]]
+    cells: [40, 800, 1]
+
+boundaries:
+  walls:
+    where: { region: channel, face: [x-, x+] }
+    condition: { type: wall, T_K: 310.0 }
+  inlet:
+    where: { region: channel, face: y- }
+    condition: { type: fan_inlet, curve_m3_per_s_Pa: [[0.0, 0.9], [2.0e-7, 0.6], [5.0e-7, 0.0]] }
+  outlet:
+    where: { region: channel, face: y+ }
+    condition: { type: open }
+  sides:
+    where: { region: channel, face: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: "off" }
+
+run:
+  iterations: 20000
+  write_interval: 500
+  convergence:
+    residual: 1.0e-6
+    energy_balance_rel: 0.005
+    # Stop once settled: a tenth of each tolerance over one write interval, the
+    # drift verify allows (Q tolerance 3.07e-5 W).
+    stop_when_settled: { T_K: 1.0e-4, Q_W: 3.0e-6 }

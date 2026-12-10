@@ -42,7 +42,7 @@ verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 | Stopping once outputs settle (`system/settle`, watched by `foam-remote.sh`) | |
 | Mesh refinement for studies (`mesh.refinement_offset`, `refinement_ratio`): blocks cell counts and the stl background cell, one-cell axes kept | |
 | Boundaries: adiabatic, fixed temperature, heat flux, convective (h, T_ambient, optional emissivity to ambient), empty; on fluids `wall` (no-slip, optional T) and `open` (still ambient air, in and out; blocks region faces and stl domain faces) | `open` on STL surfaces; fans with a fan curve |
-| Forced inflow (0.23.0): `velocity_inlet` (surfaceNormalFixedValue) and `mass_flow_inlet` (flowRateInletVelocity massFlowRate) on fluid faces, beside an `open` face the air leaves by; `p_<inlet>` reported | Inlets with radiation in the air; inlets on STL surfaces |
+| Forced inflow (0.23.0): `velocity_inlet` (surfaceNormalFixedValue) and `mass_flow_inlet` (flowRateInletVelocity massFlowRate) on fluid faces, beside an `open` face the air leaves by; external inlet fans with a fan curve (0.24.0, `fan_inlet`: fanPressure); `p_<inlet>` reported | Inlets with radiation in the air; inlets on STL surfaces |
 
 ## Where it comes from
 
@@ -300,6 +300,29 @@ level), inlets with radiation in the air (its open-face treatment wasn't checked
 fixed-T inflow), inlets on STL surfaces. Verified on `forced_channel` and
 `forced_channel_mass` (plane Poiseuille flow). Not checked against v2512.
 
+**External inlet fans (0.24.0).** `fan_inlet` is Flow Simulation's External Inlet Fan
+(help "Create a Fan", `t/98.html`; curves "Define a Fan", `t/16.html`): still ambient air
+drawn in, its total pressure raised by the fan curve's rise at the volume flow through the
+face (`curve_m3_per_s_Pa`, linear between points; Flow Simulation's Total pressure
+increase). Per field:
+
+| Field | `fan_inlet` | From |
+|---|---|---|
+| p_rgh | `fanPressure`, `direction in`, `fanCurve { type table; values ((Q dp) ...); }`, `p0 uniform 0` | incompressible/pimpleFoam/RAS/TJunctionFan/0.orig/p (fanPressure, its `fanCurve` a csv `table` there); the inline `type table; values`: combustion/rhoReactingFoam/groundAbsorption/0.orig/T |
+| U | `pressureInletOutletVelocity` | TJunctionFan/0.orig/U (its fan inlet); as `open` |
+| T | `inletOutlet`, ambient | as `open` |
+
+What fanPressure does was read from the v2412 source (`fanPressureFvPatchScalarField.C`,
+`totalPressureFvPatchScalarField.C`): Q = Σφ/ρ for a mass flux; total pressure p0 + rise(Q)
+(direction in), static p0 + rise − ½ρ|U|² on inflow faces. p0 0 on p_rgh: ambient air
+drawn in has the ambient density, so p_rgh = p − ρ_a g·x is the rise over still ambient air
+at any height (the open faces' p0 = ρ_a g·x on p is the same datum). Ambient T only (Flow
+Simulation's fan takes the environment's); not with radiation in the air; needs an `open`
+face. The fan's own flow (Q, m) is `m_<fan>`; `p_<fan>` its static gauge pressure.
+Verified on `fan_channel`. Not checked against v2512; in particular the inline `values`
+form of `fanCurve` (v2412 reads a `Function1` there: `table` with `values` is its inline
+form, read by this run).
+
 ## Outputs
 
 Every case reports, through function objects in `system/controlDict`:
@@ -524,6 +547,7 @@ with a cell field, every `solverFreq` iterations.
 | `convective_faces` | heat transfer coefficients (0.22.0): a 2D stl stack of air (h 50 to 300 K on its bottom domain face, fluidThermo), a slab (k 10, 1000 W/m2) whose top face group loses heat through h 30 to 300 K and is adiabatic to the cap above, and a cap (k 5, 500 W/m2; h 100 to 310 K on the top domain face, solidThermo); exact: 1D layers | **verified** 9 Dec 2026 (0.22.0, local v2412): temperatures within 1.7e-4 K (tolerance 0.01 K; the predicted half-cell offsets g dx2/8k), heat flows 1e-13 W (1e-6 W), cap-slab 0 W, balance 0. Control (the group without h): cap 6.39 K high, 0.63 mW into the cap. Mac (v2512) not yet. |
 | `forced_channel` | velocity inlet (0.23.0): air blown at 0.05 m/s into a heated 2D channel (5 mm x 1 m, plates 310 K, Re_Dh 32) and out through an open face, no gravity; `p_inlet` (exact: plane Poiseuille + Chen's entrance K) | **verified** 10 Dec 2026 (0.23.0, local v2412): m −2.6e-13 kg/s (tolerance 2.9e-10), Δp −0.34 % (1 %), Q carried −2.8e-9 W (2.9e-6 W), balance 5.1e-6. Mac (v2512) not yet. |
 | `forced_channel_mass` | mass-flow inlet (0.23.0): forced_channel at 2e-7 kg/s, plates 320 K (Re_Dh 22) | **verified** 10 Dec 2026 (0.23.0, local v2412): m exact (2e-10), Δp −0.33 % (1 %), Q carried −1.3e-10 W (4e-6 W), balance 4.9e-6. Mac (v2512) not yet. |
+| `fan_channel` | external inlet fan (0.24.0): forced_channel's inlet a fan drawing ambient air in along a 3-point curve (0.9 Pa at no flow); the flow where the curve meets the channel | **verified** 10 Dec 2026 (0.24.0, local v2412): m +0.20 % (tolerance 1 %), Δp −0.26 % (1 %), Q carried +0.20 % (1 %), balance 8.2e-5. Mac (v2512) not yet. |
 | `heated_cavity_gci` | mesh study, blocks mode: `heated_cavity` at 40², 60², 90²; GCI against Hortmann et al. 1990 (Nu 2.2448) | **accepted** (0.8.0, local v2412 and Mac v2512): p = 1.98, Nu_ext 2.24517 (+0.016 %), GCI 0.136 % |
 
 **0.8.0 rerun** (7 Dec 2026, local v2412; fluid solver tolerances changed, solid-only
@@ -537,6 +561,10 @@ both studies identical to local in every printed digit; heated_cavity differs in
 2.24831), and buoyant_annulus in the 7th (K_eq_outer 1.97968145 against 1.97968173:
 4 MPI processes, Open MPI on the Mac and MPICH locally).
 ## Changelog
+
+- 0.24.0 (10 Dec 2026): external inlet fans: `fan_inlet` with a fan curve (section
+  Inlets): fanPressure on p_rgh. New problem `fan_channel`. Other cases identical to
+  0.23.0 apart from the version (no existing case has a fan).
 
 - 0.23.0 (10 Dec 2026): forced convection, first slice: `velocity_inlet` and
   `mass_flow_inlet` conditions on fluid faces (section Inlets), each reporting `p_<name>`

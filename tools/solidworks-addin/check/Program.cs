@@ -301,6 +301,7 @@ static class Program
         CheckComponents(exe, study, facts, given != null);
         CheckOuterWalls(exe, study, facts, given != null);
         CheckInlets(exe, study, facts, given != null);
+        CheckFans(exe, study, facts, given != null);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
         Application.EnableVisualStyles();
@@ -1531,6 +1532,58 @@ static class Program
             rad.Radiation = true;
             rad.Save(study.ChoicesPath);
             Expect(RunSync(exe, study.Apply(), study.Folder) != 0, "import: inlets with radiation are refused");
+        }
+        finally
+        {
+            File.WriteAllText(study.ChoicesPath, choicesBefore);
+            RunSync(exe, study.Apply(), study.Folder);
+        }
+    }
+
+    /// <summary>Section 25: an external inlet fan on a domain face (choices `boundaries`
+    /// type fan, cht-steady 0.24.0), Flow Simulation's External Inlet Fan with a fan curve.
+    /// Rendered with radiation off, then the study's choices put back.</summary>
+    static void CheckFans(string exe, Study study, Facts facts, bool full)
+    {
+        string choicesBefore = File.ReadAllText(study.ChoicesPath);
+        try
+        {
+            Expect(FanCurve.Parse("0 30; 0.01 20; 0.02 0", out string p1)?.Count == 3 && p1 == null
+                   && FanCurve.Parse("0 30", out string p2) == null && p2.Contains("two points")
+                   && FanCurve.Parse("0.001 30; 0.02 0", out string p3) == null && p3.Contains("no flow")
+                   && FanCurve.Parse("0 30; 0.02 0; 0.01 10", out string p4) == null && p4.Contains("rise")
+                   && FanCurve.Parse("0 30; 0.01 40", out string p5) == null && p5.Contains("must not rise")
+                   && FanCurve.Parse("0 30; x 0", out string p6) == null && p6.Contains("isn't a flow")
+                   && FanCurve.Text(FanCurve.Parse("0 30;0.01 20 ;\n0.02 0", out string _)) == "0 30; 0.01 20; 0.02 0",
+                   "fan curve: parsed, written back, and each bad curve named");
+            var c = Choices.Load(study.ChoicesPath);
+            c.Radiation = false;
+            string ff = Choices.Faces.First(f => c.ConditionOf(f) == "open");
+            c.Boundaries[ff] = new BoundaryChoice { Type = "fan", Curve = FanCurve.Parse("0 30; 0.01 20; 0.02 0", out string _), Note = "the cabinet fan" };
+            c.Save(study.ChoicesPath);
+            var back = Choices.Load(study.ChoicesPath);
+            string json = File.ReadAllText(study.ChoicesPath);
+            Expect(back.ToJson() == c.ToJson() && back.Boundaries[ff].Curve.Count == 3 && back.Boundaries[ff].Curve[1][1] == 20
+                   && json.Contains("\"type\": \"fan\"") && json.Contains("\"curve_m3_per_s_Pa\": ["),
+                   "choices: a fan's curve read back as written");
+            string bad = Path.Combine(Path.GetTempPath(), "foamtools-check-fan.choices.json");
+            File.WriteAllText(bad, System.Text.RegularExpressions.Regex.Replace(json, @"""curve_m3_per_s_Pa"": \[(\s*\[[^\]]*\],?)+\s*\]", "\"curve_m3_per_s_Pa\": [[0, 30]]"));
+            Expect(!Choices.Load(bad).Boundaries.ContainsKey(ff), "choices: a fan with a one-point curve is dropped");
+
+            int code = RunSync(exe, study.Apply(), study.Folder);
+            string yaml = File.ReadAllText(study.Config);
+            string name = Choices.WallName(ff).Replace("wall_", "fan_");
+            bool hit = yaml.Contains($"\n  {name}:   # chosen: an external inlet fan drawing ambient air in (the cabinet fan)\n    where: {{ domain: {ff} }}\n"
+                                     + "    condition: { type: fan_inlet, curve_m3_per_s_Pa: [[0, 30], [0.01, 20], [0.02, 0]] }\n");
+            Expect(code == 0 && hit, $"config: {ff} an external inlet fan with its curve, as {name}");
+            if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a fan");
+
+            var item = Outline.Build(back, facts).First(i => i.Kind == Item.What.Domain && i.Group).Children.Single(i => i.Key == ff);
+            Expect(item.Text == $"{Choices.FaceText(ff)}: external inlet fan, 30 Pa at no flow, free delivery 0.02 m³/s"
+                   && item.Tip.Contains("0 30; 0.01 20; 0.02 0") && item.CanDelete && !item.Todo,
+                   "tree: the fan face by its curve's ends: " + item.Text);
+            Expect(DomainPage.Kinds[7].StartsWith("External Inlet Fan") && DomainView.Look("fan")[2] > 0.7,
+                   "domain: the page's External Inlet Fan kind, drawn violet");
         }
         finally
         {

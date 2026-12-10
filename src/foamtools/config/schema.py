@@ -399,6 +399,33 @@ class MassFlowInlet(Strict):
         return normalise_temperature(data, "T", required=True)
 
 
+class FanInlet(Strict):
+    """An external inlet fan (Flow Simulation's External Inlet Fan): still ambient air
+    drawn in through the face, its total pressure raised by the fan curve's rise at the
+    volume flow through the face (linear between points; Flow Simulation's Total pressure
+    increase). In a 2D case, the flow through the slab's depth. 0.24.0."""
+
+    type: Literal["fan_inlet"]
+    # (volume flow m3/s, total pressure rise Pa): from no flow, flows rising, the rise
+    # not rising
+    curve_m3_per_s_Pa: list[tuple[NonNegativeFloat, NonNegativeFloat]]
+
+    @model_validator(mode="after")
+    def _curve(self) -> FanInlet:
+        c = self.curve_m3_per_s_Pa
+        if len(c) < 2:
+            raise ValueError("curve_m3_per_s_Pa: two points at least")
+        if c[0][0] != 0:
+            raise ValueError("curve_m3_per_s_Pa: the first point is at no flow (0)")
+        if any(b[0] <= a[0] for a, b in zip(c, c[1:], strict=False)):
+            raise ValueError("curve_m3_per_s_Pa: the flows must rise from point to point")
+        if any(b[1] > a[1] for a, b in zip(c, c[1:], strict=False)):
+            raise ValueError("curve_m3_per_s_Pa: the pressure rise must not rise with the flow")
+        if c[0][1] <= 0:
+            raise ValueError("curve_m3_per_s_Pa: the fan must raise the pressure at no flow")
+        return self
+
+
 class Wall(Strict):
     type: Literal["wall"]
     T_K: PositiveFloat | None = None  # None: adiabatic
@@ -422,6 +449,7 @@ Condition = Annotated[
     | Open
     | VelocityInlet
     | MassFlowInlet
+    | FanInlet
     | Wall
     | Empty,
     Field(discriminator="type"),
@@ -429,9 +457,9 @@ Condition = Annotated[
 
 #: conditions that only make sense on a solid, or only on a fluid
 SOLID_ONLY = {"heat_flux", "convective"}
-FLUID_ONLY = {"open", "velocity_inlet", "mass_flow_inlet"}
-#: conditions where air crosses the boundary (0.23.0: inlets beside open faces)
-INLETS = {"velocity_inlet", "mass_flow_inlet"}
+FLUID_ONLY = {"open", "velocity_inlet", "mass_flow_inlet", "fan_inlet"}
+#: conditions where air crosses the boundary (0.23.0: inlets beside open faces; 0.24.0 fans)
+INLETS = {"velocity_inlet", "mass_flow_inlet", "fan_inlet"}
 FLOWS = {"open"} | INLETS
 
 

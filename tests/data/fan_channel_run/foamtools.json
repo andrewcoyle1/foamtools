@@ -1,0 +1,171 @@
+{
+  "config": {
+    "boundaries": {
+      "inlet": {
+        "condition": {
+          "curve_m3_per_s_Pa": [
+            [
+              0.0,
+              0.9
+            ],
+            [
+              2e-07,
+              0.6
+            ],
+            [
+              5e-07,
+              0.0
+            ]
+          ],
+          "type": "fan_inlet"
+        },
+        "where": {
+          "face": [
+            "y-"
+          ],
+          "region": "channel"
+        }
+      },
+      "outlet": {
+        "condition": {
+          "type": "open"
+        },
+        "where": {
+          "face": [
+            "y+"
+          ],
+          "region": "channel"
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "z-",
+            "z+"
+          ],
+          "region": "channel"
+        }
+      },
+      "walls": {
+        "condition": {
+          "T_K": 310.0,
+          "emissivity": null,
+          "type": "wall"
+        },
+        "where": {
+          "face": [
+            "x-",
+            "x+"
+          ],
+          "region": "channel"
+        }
+      }
+    },
+    "description": "2D channel of air, 5 mm between two plates at 310 K and 1 m long, a fan drawing still ambient air (300 K) in, leaving through an open face. No gravity. The flow settles where the fan curve meets the channel's exact Poiseuille drop.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [],
+    "materials": {
+      "air_benchmark": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 1.8e-05,
+        "note": "",
+        "phase": "gas"
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "fan_channel",
+    "physics": {
+      "ambient": {
+        "T_K": 300.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off",
+        "n_phi": null,
+        "n_theta": null,
+        "solver_freq": null
+      }
+    },
+    "plots": null,
+    "recipe": "cht-steady",
+    "regions": {
+      "channel": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.005,
+            1.0,
+            0.001
+          ]
+        ],
+        "cells": [
+          40,
+          800,
+          1
+        ],
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "air_benchmark",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": null,
+        "two_resistor": null,
+        "type": "fluid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.005,
+        "residual": 1e-06,
+        "stop_when_settled": {
+          "Q_W": 3e-06,
+          "T_K": 0.0001
+        }
+      },
+      "iterations": 20000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "9d524a4790d8273890775b2448e2c451fab0a40105a7b0b71aa0d52e20005715",
+  "foamtools_version": "0.2.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.24.0"
+  }
+}

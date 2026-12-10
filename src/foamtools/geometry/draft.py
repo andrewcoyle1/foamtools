@@ -1002,6 +1002,15 @@ def render(
             f"    where: {{ domain: {f} }}",
             f"    condition: {{ {cond}, T_degC: {_num(T)} }}",
         ]
+    for f in [f for f in every if c.domain_condition(f) == "fan"]:  # cht-steady 0.24.0
+        b = c.boundaries[f]  # type: ignore[index]
+        curve = ", ".join(f"[{_num(q)}, {_num(dp)}]" for q, dp in b.curve_m3_per_s_Pa or [])
+        out += [
+            f"  {wall_name(f, 'fan')}:   # chosen: an external inlet fan drawing ambient air in"
+            + (f" ({b.note})" if b.note else ""),
+            f"    where: {{ domain: {f} }}",
+            f"    condition: {{ type: fan_inlet, curve_m3_per_s_Pa: [{curve}] }}",
+        ]
     if mount is None and not walls:
         out += [
             "  # a mounting face: take it out of open_faces and add, e.g.",

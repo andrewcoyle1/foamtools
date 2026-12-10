@@ -75,7 +75,7 @@ from foamtools.recipes.cht_steady.topology import (
 @register
 class ChtSteady(Recipe):
     name = "cht-steady"
-    version = "0.23.0"
+    version = "0.24.0"
     solver = "chtMultiRegionSimpleFoam"
     transient_solver = "chtMultiRegionFoam"  # run.transient
     base_tutorial = "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet"
@@ -453,7 +453,7 @@ class ChtSteady(Recipe):
 
 
 # Boundaries that carry no heat through a solid (open, inlets: a solid's piece is adiabatic).
-NO_HEAT = {"adiabatic", "empty", "open", "velocity_inlet", "mass_flow_inlet"}
+NO_HEAT = {"adiabatic", "empty", "open", "velocity_inlet", "mass_flow_inlet", "fan_inlet"}
 
 
 def _orthotropic_problems(cfg: Any) -> list[str]:

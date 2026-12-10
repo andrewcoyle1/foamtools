@@ -422,12 +422,13 @@ namespace Foamtools.SolidWorksAddin
         public double? HWPerM2K;      // wall: a heat transfer coefficient to an external fluid at TDegC (0.22.0)
         public double? VelocityMPerS;   // inlet (0.15.0): normal to the face, into the domain
         public double? MassFlowKgPerS;  // inlet: through the whole face; one of the two
+        public List<double[]> Curve;    // fan (0.16.0): (volume flow m³/s, total pressure rise Pa) points
         public string Note = "";
 
         internal static BoundaryChoice From(Dictionary<string, object> d)
         {
             string t = Choices.Str(d, "type");
-            if (t != "open" && t != "wall" && t != "inlet") return null;
+            if (t != "open" && t != "wall" && t != "inlet" && t != "fan") return null;
             var b = new BoundaryChoice
             {
                 Type = t, TDegC = Choices.Num(d, "T_degC"), Emissivity = Choices.Num(d, "emissivity"),
@@ -438,23 +439,35 @@ namespace Foamtools.SolidWorksAddin
             if (!(b.VelocityMPerS > 0)) b.VelocityMPerS = null;
             if (!(b.MassFlowKgPerS > 0) || b.VelocityMPerS != null) b.MassFlowKgPerS = null;  // one of the two
             if (t == "inlet" && b.VelocityMPerS == null && b.MassFlowKgPerS == null) return null;
+            if (t == "fan")
+            {
+                var pts = Choices.Arr(d.TryGetValue("curve_m3_per_s_Pa", out object cv) ? cv : null)
+                    .Select(o => Choices.Arr(o).Select(Choices.Num).ToArray())
+                    .Where(xy => xy.Length == 2 && xy[0] != null && xy[1] != null)
+                    .Select(xy => new[] { xy[0].Value, xy[1].Value }).ToList();
+                b.Curve = FanCurve.Parse(FanCurve.Text(pts), out string _);  // null if not a fan curve
+                if (b.Curve == null) return null;
+                b.TDegC = b.Emissivity = null;
+            }
             return b;
         }
 
         internal List<KeyValuePair<string, object>> ToJson() => new List<KeyValuePair<string, object>>
         {
             Choices.P("type", Type),
-            Choices.P("T_degC", Type != "open" ? TDegC : null),
+            Choices.P("T_degC", Type != "open" && Type != "fan" ? TDegC : null),
             Choices.P("emissivity", Type == "wall" ? Emissivity : null),
             Choices.P("h_W_per_m2K", Type == "wall" ? HWPerM2K : null),
             Choices.P("velocity_m_per_s", Type == "inlet" ? VelocityMPerS : null),
             Choices.P("mass_flow_kg_per_s", Type == "inlet" ? MassFlowKgPerS : null),
+            Choices.P("curve_m3_per_s_Pa", Type == "fan" && Curve != null ? Curve.Select(p => (object)p.Cast<object>().ToList()).ToList() : null),
             Choices.P("note", Note.Length > 0 ? Note : null),
         };
 
         /// <summary>"open", "adiabatic wall", "wall at 30 °C", "outer wall, h 15 W/m²/K, 30 °C" or
         /// "inlet velocity 2 m/s, 25 °C".</summary>
         public string Text => Type == "open" ? "open"
+            : Type == "fan" ? $"external inlet fan, {Choices.F(Curve?.First()[1] ?? 0)} Pa at no flow, free delivery {Curve?.Last()[0].ToString("G4", CultureInfo.InvariantCulture)} m³/s"
             : Type == "inlet" ? (VelocityMPerS is double v ? $"inlet velocity {Choices.F(v)} m/s" : $"inlet mass flow {Choices.F(MassFlowKgPerS ?? 0)} kg/s")
                 + (TDegC is double ti ? $", {Choices.F(ti)} °C" : "")
             : HWPerM2K is double h && TDegC is double tf ? $"outer wall, h {Choices.F(h)} W/m²/K, {Choices.F(tf)} °C"

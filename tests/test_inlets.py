@@ -93,3 +93,48 @@ def test_inlet_on_a_solid_is_refused():
     }  # fmt: skip
     with pytest.raises((RecipeError, ValueError), match="needs a fluid region"):
         get_recipe("cht-steady").validate(raw)
+
+
+FAN = ROOT / "verification" / "fan_channel"
+
+
+def test_fan_inlet_conditions(tmp_path):
+    """0.24.0, Flow Simulation's External Inlet Fan: fanPressure on p_rgh along the curve."""
+    case = _build(FAN, tmp_path)
+    p_rgh = _bc(case, "p_rgh")
+    assert p_rgh["type"] == "fanPressure"
+    assert p_rgh["direction"] == "in"
+    assert p_rgh["fanCurve"]["type"] == "table"
+    text = (case / "0.orig" / "channel" / "p_rgh").read_text(encoding="utf-8")
+    assert "values ((0.0 0.9) (2e-07 0.6) (5e-07 0.0));" in text
+    assert "p0 uniform 0.0;" in text
+    assert _bc(case, "U")["type"] == "pressureInletOutletVelocity"
+    T = _bc(case, "T")
+    assert T["type"] == "inletOutlet" and float(T["inletValue"]) == 300.0
+    recipe = get_recipe("cht-steady")
+    outs = {o.name for o in recipe.outputs(recipe.validate(load_config(FAN / "case.yaml")[0]))}
+    assert {"m_inlet", "H_inlet", "p_inlet", "Q_inlet"} <= outs
+
+
+@pytest.mark.parametrize(
+    "curve, message",
+    [
+        ([[0.0, 0.9]], "two points"),
+        ([[1e-7, 0.9], [5e-7, 0.0]], "no flow"),
+        ([[0.0, 0.9], [5e-7, 0.0], [2e-7, 0.6]], "must rise"),
+        ([[0.0, 0.6], [2e-7, 0.9]], "must not rise"),
+        ([[0.0, 0.0], [2e-7, 0.0]], "raise the pressure"),
+        ([[0.0, 0.9], [2e-7, -0.1]], "greater than or equal"),
+    ],
+)
+def test_bad_fan_curves_are_refused(tmp_path, curve, message):
+    def change(cfg):
+        cfg["boundaries"]["inlet"]["condition"]["curve_m3_per_s_Pa"] = curve
+
+    with pytest.raises((RecipeError, ValueError), match=message):
+        _build(FAN, tmp_path, change)
+
+
+def test_fan_without_an_open_face_is_refused(tmp_path):
+    with pytest.raises((RecipeError, ValueError), match="needs an open boundary"):
+        _build(FAN, tmp_path, _no_open)

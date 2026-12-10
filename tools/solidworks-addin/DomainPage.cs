@@ -16,7 +16,8 @@ namespace Foamtools.SolidWorksAddin
     /// Temperature: installed help UG_HTML/main/t/3z.html; 0.11.0, not with radiation), or
     /// the mounting face: an adiabatic wall moved to the bodies, which stand on it, or
     /// (0.15.0) an inlet: Flow Simulation's Flow Openings, Inlet Velocity and Inlet Mass
-    /// Flow (installed help UG_HTML/main/t/a7.html; open is its Environment Pressure). One
+    /// Flow (installed help UG_HTML/main/t/a7.html; open is its Environment Pressure), or
+    /// (0.16.0) its External Inlet Fan with a fan curve (t/98.html, t/16.html). One
     /// face at least stays open; one at most is the mounting face.
     /// </summary>
     [ComVisible(true)]
@@ -29,6 +30,7 @@ namespace Foamtools.SolidWorksAddin
         readonly IPropertyManagerPageNumberbox[] eps = new IPropertyManagerPageNumberbox[6];
         readonly IPropertyManagerPageNumberbox[] htc = new IPropertyManagerPageNumberbox[6];
         readonly IPropertyManagerPageNumberbox[] flow = new IPropertyManagerPageNumberbox[6];
+        readonly IPropertyManagerPageTextbox[] curve = new IPropertyManagerPageTextbox[6];
         readonly DomainView view;
 
         /// <summary>The conditions a face can take, in the combo's order.</summary>
@@ -41,6 +43,7 @@ namespace Foamtools.SolidWorksAddin
             "Outer wall: heat transfer coefficient",
             "Inlet Velocity: air blown in",
             "Inlet Mass Flow: air blown in",
+            "External Inlet Fan: a fan curve",
         };
 
         public DomainPage(ISession s, IModelDoc2 doc, Study study)
@@ -64,13 +67,16 @@ namespace Foamtools.SolidWorksAddin
                 string cond = c.ConditionOf(f);
                 c.Boundaries.TryGetValue(f, out BoundaryChoice b);
                 g = Group(100 + k, "Face " + Choices.FaceText(f) + $" ({f})");
-                int sel = cond == "mounting" ? 3 : cond == "open" ? 0 : cond == "inlet" ? (b.VelocityMPerS != null ? 5 : 6)
+                int sel = cond == "mounting" ? 3 : cond == "open" ? 0 : cond == "fan" ? 7 : cond == "inlet" ? (b.VelocityMPerS != null ? 5 : 6)
                     : b.HWPerM2K != null ? 4 : b.TDegC != null ? 2 : 1;
                 kind[k] = Combo(g, 200 + 10 * k, null, "What this face of the domain is", Kinds, sel);
                 temp[k] = Number(g, 201 + 10 * k, "Temperature (°C; a wall at one, the external fluid's, or an inlet's air)", "", -60, 1000, b?.TDegC ?? c.AmbientDegC, 1);
                 flow[k] = Number(g, 204 + 10 * k, "Velocity (m/s) or mass flow (g/s; an inlet)",
                                  "Inlet Velocity: normal to the face, into the domain. Inlet Mass Flow: through the whole face", 0, 1e6,
                                  b?.VelocityMPerS ?? (b?.MassFlowKgPerS * 1000) ?? 1, 0.1);
+                curve[k] = Text(g, 205 + 10 * k, "Fan curve (an external inlet fan): m³/s Pa; ...",
+                                "Volume flow rate and total pressure rise over the environment, from no flow, a point per semicolon (Flow Simulation's Total pressure increase)",
+                                b?.Curve != null ? FanCurve.Text(b.Curve) : "0 30; 0.01 20; 0.02 0");
                 htc[k] = Number(g, 203 + 10 * k, "Heat transfer coefficient (W/m²/K; an outer wall)",
                                 "Q = h (T_f − T_w) A to the external fluid at the temperature above", 0, 1e6, b?.HWPerM2K ?? 10, 1);
                 eps[k] = Number(g, 202 + 10 * k, "Emissivity (a wall; 0: the default)", epsTip, 0, 1,
@@ -126,7 +132,7 @@ namespace Foamtools.SolidWorksAddin
             view.Show(lo, hi, f =>
             {
                 int k = Array.IndexOf(Choices.Faces, f);
-                switch (KindOf(k)) { case 1: return "wall"; case 2: return "temperature"; case 3: return "mounting"; case 4: return "outer"; case 5: case 6: return "inlet"; default: return "open"; }
+                switch (KindOf(k)) { case 1: return "wall"; case 2: return "temperature"; case 3: return "mounting"; case 4: return "outer"; case 5: case 6: return "inlet"; case 7: return "fan"; default: return "open"; }
             });
             if (view.Problem != null) Message("The domain can't be drawn: " + view.Problem);
         }
@@ -156,12 +162,23 @@ namespace Foamtools.SolidWorksAddin
                 Session.Warn("Computational domain: an outer wall's heat transfer coefficient must be above 0.");
                 return false;
             }
-            if ((kinds.Contains(5) || kinds.Contains(6)) && c.Radiation)
+            var curves = new List<double[]>[6];
+            for (int k = 0; k < 6; k++)
+            {
+                if (kinds[k] != 7) continue;
+                curves[k] = FanCurve.Parse(curve[k].Text, out string why);
+                if (curves[k] == null)
+                {
+                    Session.Warn($"Computational domain: the fan curve of face {Choices.FaceText(Choices.Faces[k])}: {why}.");
+                    return false;
+                }
+            }
+            if (kinds.Any(x => x >= 5) && c.Radiation)
             {
                 Session.Warn("Computational domain: inlets aren't supported with radiation yet (General settings).");
                 return false;
             }
-            if (Enumerable.Range(0, 6).Any(k => kinds[k] >= 5 && !(flow[k].Value > 0)))
+            if (Enumerable.Range(0, 6).Any(k => (kinds[k] == 5 || kinds[k] == 6) && !(flow[k].Value > 0)))
             {
                 Session.Warn("Computational domain: an inlet's velocity or mass flow must be above 0.");
                 return false;
@@ -196,6 +213,11 @@ namespace Foamtools.SolidWorksAddin
                     c.MountingFace = f;
                     c.MountingEmissivity = e;
                 }
+                else if (kinds[k] == 7)
+                    c.Boundaries[f] = new BoundaryChoice
+                    {
+                        Type = "fan", Curve = curves[k], Note = notes.TryGetValue(f, out string nf) ? nf : "",
+                    };
                 else if (kinds[k] >= 5)
                     c.Boundaries[f] = new BoundaryChoice
                     {

@@ -949,6 +949,58 @@ def test_choices_inlets_on_domain_faces(tmp_path):
     assert "x+" not in raw["boundaries"]["open_faces"]["where"]["domain"]
 
 
+def test_choices_fan_on_a_domain_face(tmp_path):
+    """cht-steady 0.24.0: Flow Simulation's External Inlet Fan, rendered as fan_inlet."""
+    chosen = {
+        **FULL,
+        "radiation": False,
+        "mounting": None,
+        "boundaries": {
+            "y-": {"type": "fan", "curve_m3_per_s_Pa": [[0, 30], [0.01, 20], [0.02, 0]],
+                   "note": "case fan"},
+        },
+    }  # fmt: skip
+    config, output = import_with(tmp_path, chosen)
+    assert "0 TODO" in output, output
+    text = config.read_text(encoding="utf-8")
+    assert "an external inlet fan drawing ambient air in (case fan)" in text
+    raw = yaml.safe_load(text)
+    assert raw["boundaries"]["fan_y_minus"] == {
+        "where": {"domain": "y-"},
+        "condition": {"type": "fan_inlet", "curve_m3_per_s_Pa": [[0, 30], [0.01, 20], [0.02, 0]]},
+    }
+    assert "y-" not in raw["boundaries"]["open_faces"]["where"]["domain"]
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"boundaries": {"x+": {"type": "fan"}}}, "takes curve_m3_per_s_Pa"),
+        (
+            {
+                "boundaries": {
+                    "x+": {"type": "fan", "curve_m3_per_s_Pa": [[0, 1], [1, 0]], "T_degC": 30}
+                }
+            },
+            "takes no T_degC",
+        ),  # fmt: skip
+        (
+            {"boundaries": {"x+": {"type": "open", "curve_m3_per_s_Pa": [[0, 1], [1, 0]]}}},
+            "for a fan",
+        ),
+        (
+            {"boundaries": {"x+": {"type": "fan", "curve_m3_per_s_Pa": [[0, 1], [1, 0]]}}},
+            "with radiation",
+        ),
+    ],
+)
+def test_choices_bad_fans_are_rejected(change, message):
+    from foamtools.geometry.choices import Choices
+
+    with pytest.raises(ValueError, match=message):
+        Choices.model_validate({**FULL, "radiation": True, **change})
+
+
 @pytest.mark.parametrize(
     "change, message",
     [
