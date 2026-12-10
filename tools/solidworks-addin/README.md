@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.19.0)
+# foamtools add-in for SOLIDWORKS (0.20.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -66,7 +66,7 @@ deleted one goes to the Recycle Bin.
 | Report | Flow Simulation's Report (its help, Report, `UG_HTML/main/t/6y.html`: "analysis report in ... HTML file formats"; 0.14.0): `foamtools report` of the active study's case with its choices into `report.html` in the study's folder, then opened in the browser. One self-contained page (no files beside it, no network): the goals (equation goals worked out as in the goal table) with delta, criterion and progress, the energy balance, a goal plot per goal (hover for values), the cut plots, the setup as solved (the config's materials, regions, boundaries, contacts; body notes from the choices) and every output. Also step 8 in the task pane |
 | What If | the active study's What If analysis (the last one; a new one if it has none; more in the study tree): below |
 | Goal Optimization | the active study's Goal Optimization (the last one; a new one if it has none; more in the study tree): below |
-| Compare | the goals of the configuration's studies and What If design points side by side: below |
+| Compare | the goals of the configuration's studies and What If design points side by side, and (0.20.0) other configurations' and other documents' studies: below |
 
 Bodies selected before a command go into its page. OK saves the choices and renders the
 config again (a few seconds, in the pane's log); goals aren't in the config, so their
@@ -229,6 +229,16 @@ lowest (blue) and highest (red) value. A column without results says why in the 
 (`foamtools results <case> --json <case>\results.json`; a study's own `results.json`).
 *Copy table* and *Save CSV…* as the goal table.
 
+Across configurations and documents (0.20.0). Flow Simulation compares "the results of
+various projects coming from configurations within the same model" (its help,
+`UG_HTML/main/t/8z.html`). *Add other configurations* lists the studies of the document's
+other configurations (with their What If design points and sweeps), unticked, grouped as
+`Studies of <document>, <configuration>`. *Add studies from a folder…* goes further than
+Flow Simulation: another document's foamtools folder (`<document>.foamtools`), a
+configuration's folder in it, or one study's folder; the document needn't be open or
+present, since a study's folders follow from its name. Each study's own choices give its
+equation goals. A folder that isn't foamtools' is refused; none is listed twice.
+
 ## The study tree (a FeatureManager tab)
 
 First the configuration's studies (▶ the active one, and whether it has a config or
@@ -347,6 +357,8 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 29 (0.20.0): Compare across configurations and documents: a second configuration's study and another document's (made beside the export, each with choices and a results.json moved by +1.5 K and -2.0 K), found from the document's foamtools folder, a configuration's folder and another document's; this configuration's own left out; a folder that isn't foamtools' refused; the window's Add other configurations and Add studies from a folder (2 added unticked, none twice), ticked, the differences read across (+1.50 K, -2.00 K).
 
 Section 28 (0.19.0): heat pipes: a body touching another made a heat pipe (its chosen material and that contact's resistance taken out first), 0.25 K/W: the choices read back (k 50000 left as the default), one taking heat from itself dropped, the config's material `heat_pipe_hp1` at k 50000 on the body's region and R'' = 0.25 K/W x the contact area, `foamtools check`, the tree's Heat pipes group (its double click opens the Heat pipe page) and Delete.
 

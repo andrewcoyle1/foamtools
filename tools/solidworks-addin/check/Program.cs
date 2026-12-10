@@ -304,6 +304,7 @@ static class Program
         CheckFans(exe, study, facts, given != null);
         CheckPlates(exe, study, facts, given != null);
         CheckHeatPipes(exe, study, facts, given != null);
+        CheckCompareElsewhere(study, res, work);
         CheckGoalOptimization(exe, study, facts);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
@@ -1780,6 +1781,76 @@ static class Program
         {
             File.WriteAllText(study.ChoicesPath, choicesBefore);
             RunSync(exe, study.Apply(), study.Folder);
+        }
+    }
+
+    // 29. Compare across configurations and documents: a second configuration of the
+    // document and another document's study (folders made here, each with choices and a
+    // results.json, temperatures shifted), found from the document's foamtools folder, a
+    // configuration's folder and a study's; this configuration's own left out; the window
+    // adds them unticked, a delta read across; a folder that isn't foamtools' refused.
+    static void CheckCompareElsewhere(Study study, Results res, string work)
+    {
+        if (res == null) { Console.WriteLine("(Compare elsewhere: no finished case given, skipped)"); return; }
+        var js = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        string Shifted(double by)
+        {
+            var d = (Dictionary<string, object>)js.DeserializeObject(File.ReadAllText(study.ResultsPath));
+            foreach (var o in JArr(d["outputs"]).Select(JObj))
+                if (JStr(o, "unit") == "K" && JNum(o, "value") is double v) o["value"] = v + by;
+            var sb = new StringBuilder();
+            Json.Write(sb, d, 0);
+            return sb.ToString();
+        }
+        Study Make(string document, string configuration, double by, string title)
+        {
+            var s = new Study(document, configuration);
+            Directory.CreateDirectory(s.Folder);
+            var c = study.LoadChoices();
+            c.Title = title;
+            c.Save(s.ChoicesPath);
+            File.WriteAllText(s.ResultsPath, Shifted(by));
+            return s;
+        }
+        var b = Make(study.Document, "Config B", 1.5, "Fins vertical");
+        string otherDoc = Path.Combine(work, "Other Model.SLDPRT");
+        var o2 = Make(otherDoc, "Default", -2.0, "Other model");
+        try
+        {
+            string docFolder = Path.GetDirectoryName(study.ConfigurationFolder);
+            var found = Compare.StudiesIn(docFolder, study);
+            Expect(found.Count == 1 && found[0].Folder == b.Folder,
+                   $"the document's foamtools folder: its other configuration's study ({string.Join(", ", found.Select(x => x.Folder))}); this configuration's left out");
+            Expect(Compare.StudiesIn(b.ConfigurationFolder, study).Single().Folder == b.Folder
+                   && Compare.StudiesIn(study.ConfigurationFolder, study).Count == 0,
+                   "a configuration's folder: its studies (this one's own: none, Compare lists them already)");
+            var cols = Compare.OtherColumns(Path.GetDirectoryName(o2.ConfigurationFolder), study);
+            Expect(cols.Count == 1 && cols[0].Key == "folder:" + Path.GetFullPath(o2.Folder) && cols[0].Title == "Other model"
+                   && cols[0].Group == "Studies of Other Model, default",
+                   $"another document's folder: \"{cols.FirstOrDefault()?.Title}\" in \"{cols.FirstOrDefault()?.Group}\"");
+            bool refused = false;
+            try { Compare.StudiesIn(work, study); }
+            catch (InvalidDataException) { refused = true; }
+            Expect(refused, "a folder that isn't foamtools' is refused");
+
+            var form = new CompareForm(study, new CompareHost(), new List<string> { "study:" + (study.Variant ?? "") });
+            int n0 = form.Projects.Items.Count;
+            int added = form.AddStudies(docFolder) + form.AddStudies(Path.GetDirectoryName(o2.ConfigurationFolder));
+            Expect(added == 2 && form.Projects.Items.Count == n0 + 2 && form.AddStudies(docFolder) == 0
+                   && !form.Projects.GetItemChecked(n0) && !form.Projects.GetItemChecked(n0 + 1),
+                   "the window: Add other configurations, Add studies from a folder: 2 added unticked, none twice");
+            Expect(form.SetChecked("folder:" + Path.GetFullPath(b.Folder), true) && form.SetChecked("folder:" + Path.GetFullPath(o2.Folder), true)
+                   && form.Columns.Count == 3, "ticked: three columns");
+            var rows = Compare.Rows(form.Columns.ToList(), new List<string> { "T_max_*" });
+            var any = rows.First(r => r.IsTemperature && !r.Equation && r.Values.All(v => v != null));
+            Expect(Math.Abs(Compare.Delta(any, 1, 0).Value - 1.5) < 1e-9 && Math.Abs(Compare.Delta(any, 2, 0).Value + 2.0) < 1e-9,
+                   $"{any.Name}: the other configuration {Compare.DeltaText(any, 1, 0)}, the other document {Compare.DeltaText(any, 2, 0)}");
+            form.Dispose();
+        }
+        finally
+        {
+            Directory.Delete(b.ConfigurationFolder, true);
+            Directory.Delete(Path.GetDirectoryName(o2.ConfigurationFolder), true);
         }
     }
 

@@ -88,6 +88,76 @@ namespace Foamtools.SolidWorksAddin
             return list;
         }
 
+        /// <summary>The studies a folder holds, for Compare across configurations and documents:
+        /// a document's foamtools folder (&lt;document&gt;.foamtools: every configuration's
+        /// studies), a configuration's folder (its studies), or one study's folder (its choices
+        /// file). Studies of <paramref name="any"/>'s own configuration are left out (Compare lists
+        /// them already). The document needn't be here: a study's folders follow from its name.</summary>
+        public static List<Study> StudiesIn(string folder, Study any)
+        {
+            folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
+            var found = new List<Study>();
+            string name = Path.GetFileName(folder);
+            if (name.EndsWith(".foamtools", StringComparison.OrdinalIgnoreCase))
+            {
+                string doc = Path.Combine(Path.GetDirectoryName(folder), name.Substring(0, name.Length - ".foamtools".Length) + ".SLDPRT");
+                foreach (string conf in Directory.GetDirectories(folder).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    if (Path.GetFileName(conf) == Study.Slug(Path.GetFileName(conf)))
+                        found.AddRange(new Study(doc, Path.GetFileName(conf)).All().Where(s => Directory.Exists(s.Folder)));
+            }
+            else
+            {
+                // a configuration's folder (..\<doc>.foamtools\<conf>) or a study's in it (studies\<v>)
+                string conf = folder, variant = null;
+                string parent = Path.GetDirectoryName(folder) ?? "";
+                if (Path.GetFileName(parent).Equals("studies", StringComparison.OrdinalIgnoreCase))
+                {
+                    variant = name;
+                    conf = Path.GetDirectoryName(parent);
+                }
+                string top = Path.GetDirectoryName(conf) ?? "";
+                if (!Path.GetFileName(top).EndsWith(".foamtools", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(folder + ": not a foamtools folder (a <document>.foamtools folder, a configuration's in it, or a study's)");
+                string stem = Path.GetFileName(top);
+                string doc = Path.Combine(Path.GetDirectoryName(top), stem.Substring(0, stem.Length - ".foamtools".Length) + ".SLDPRT");
+                var first = new Study(doc, Path.GetFileName(conf));
+                found.AddRange(variant == null ? first.All().Where(s => Directory.Exists(s.Folder)) : new[] { new Study(doc, Path.GetFileName(conf), variant) });
+            }
+            string own = Path.GetFullPath(any.ConfigurationFolder);
+            return found.Where(s => !Path.GetFullPath(s.ConfigurationFolder).Equals(own, StringComparison.OrdinalIgnoreCase)
+                                    && File.Exists(s.ChoicesPath)).ToList();
+        }
+
+        /// <summary>Columns for studies of other configurations or documents
+        /// (<see cref="StudiesIn"/>): each study's case, keyed by its folder, grouped by document
+        /// and configuration; then its sweeps' cases (What If design points among them).</summary>
+        public static List<CompareColumn> OtherColumns(string folder, Study any)
+        {
+            var list = new List<CompareColumn>();
+            foreach (Study s in StudiesIn(folder, any))
+            {
+                string where = Path.GetFileName(Path.GetDirectoryName(s.ConfigurationFolder));
+                where = where.Substring(0, where.Length - ".foamtools".Length) + ", " + Path.GetFileName(s.ConfigurationFolder);
+                list.Add(new CompareColumn
+                {
+                    Key = "folder:" + Path.GetFullPath(s.Folder), Title = s.Title(), Group = "Studies of " + where,
+                    Detail = $"the study's case {Path.GetFileName(s.Case)} ({where})", Study = s, CaseDir = s.Case, ResultsPath = s.ResultsPath,
+                });
+                if (!Directory.Exists(s.CasesDir)) continue;
+                var whatIfs = WhatIf.All(s);
+                foreach (string dir in Directory.GetDirectories(s.CasesDir).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!File.Exists(Path.Combine(dir, "study.json"))) continue;
+                    try { list.AddRange(SweepColumns(dir, s, whatIfs.FirstOrDefault(x => x.SweepName(s) == Path.GetFileName(dir)))); }
+                    catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        // a damaged study.json: left out
+                    }
+                }
+            }
+            return list;
+        }
+
         /// <summary>A sweep folder's cases as columns; <paramref name="w"/>, the What If that made
         /// it (or null), names them by design point. The owner study's choices give the goals.</summary>
         public static List<CompareColumn> SweepColumns(string sweepDir, Study owner, WhatIf w = null)

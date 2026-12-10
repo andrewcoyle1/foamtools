@@ -77,9 +77,17 @@ namespace Foamtools.SolidWorksAddin
             var left = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4) };
             var add = new Button { Text = "Add sweep folder…", Height = 28, Dock = DockStyle.Bottom };
             add.Click += (o, e) => AddSweep();
+            var others = new Button { Text = "Add other configurations", Height = 28, Dock = DockStyle.Bottom };
+            others.Click += (o, e) => Try(() => Note(AddStudies(Path.GetDirectoryName(study.ConfigurationFolder)), "other configurations of this document"));
+            var folder = new Button { Text = "Add studies from a folder…", Height = 28, Dock = DockStyle.Bottom };
+            folder.Click += (o, e) => AddStudiesFrom();
+            tips.SetToolTip(others, "The studies of this document's other configurations (and their What If design points), unticked");
+            tips.SetToolTip(folder, "Another document's foamtools folder (<document>.foamtools), a configuration's folder in it, or one study's folder");
             left.Controls.Add(projects);
             left.Controls.Add(new Label { Text = "Projects to compare", Dock = DockStyle.Top, Height = 20 });
             left.Controls.Add(add);
+            left.Controls.Add(folder);
+            left.Controls.Add(others);
             var refPanel = new Panel { Dock = DockStyle.Bottom, Height = 76, Padding = new Padding(0, 4, 0, 0) };
             refPanel.Controls.Add(highlight);
             refPanel.Controls.Add(reference);
@@ -158,6 +166,53 @@ namespace Foamtools.SolidWorksAddin
                 try { AddSweep(dlg.SelectedPath); }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "foamtools", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
+        }
+
+        void Try(Action a)
+        {
+            try { a(); }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is ArgumentException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "foamtools", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        void Note(int added, string what)
+        {
+            if (added == 0) MessageBox.Show(this, $"No studies to add from the {what} (none with choices, or all listed already).", "foamtools");
+        }
+
+        void AddStudiesFrom()
+        {
+            using (var dlg = new FolderBrowserDialog
+            {
+                Description = "A document's foamtools folder (<document>.foamtools), a configuration's folder in it, or a study's folder",
+                SelectedPath = Path.GetDirectoryName(Path.GetDirectoryName(study.ConfigurationFolder)),
+            })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                Try(() => Note(AddStudies(dlg.SelectedPath), "folder"));
+            }
+        }
+
+        /// <summary>Adds the studies a folder holds (other configurations' or documents': see
+        /// <see cref="Compare.StudiesIn"/>), unticked; the number added.</summary>
+        public int AddStudies(string folder)
+        {
+            var cols = Compare.OtherColumns(folder, study);
+            int added = 0;
+            filling = true;
+            foreach (var c in cols)
+            {
+                if (all.Any(x => x.Key == c.Key)) continue;
+                Compare.Load(c);
+                all.Add(c);
+                projects.Items.Add(c, false);
+                added++;
+            }
+            filling = false;
+            Fill(Key(reference.SelectedItem));
+            return added;
         }
 
         /// <summary>Adds (and ticks) a sweep folder's cases; the number added.</summary>
