@@ -773,6 +773,12 @@ Verification reference values are generated, never typed: in
   aborted", then the Wi-Fi fallback). Jobs now run under `caffeinate -i -s` after a
   `caffeinate -u` (full wake). The dashboard's rate was by ExecutionTime (CPU time, stops
   in sleep): now by ClockTime. Better still: the Mac set never to sleep on power.
+- A blank add-in window that won't close may not exist (10 Dec 2026, at the PC itself, not
+  over Remote Desktop): Windows' compositor kept drawing a closed Watch window's frame,
+  with whatever was behind it showing through, even after SOLIDWORKS exited; only signing
+  out and in cleared it. (SOLIDWORKS' performance log names the display "CDD": that is
+  Windows' Canonical Display Driver on every PC, not a sign of Remote Desktop.)
+  Before debugging a "stuck" window, list the top-level windows by title (EnumWindows).
 - log.remote is written by the job and the settle watcher: open it for appending
   (`>>`), or one overwrites the other.
 
