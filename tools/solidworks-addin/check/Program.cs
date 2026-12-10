@@ -147,8 +147,9 @@ static class Program
                "rendering again from the same choices gives the same config");
 
         // 4. the tree's outline
-        var items = Outline.Build(c, facts);
-        Expect(items.Count >= 6 && items[0].Kind == Item.What.General, $"outline: {items.Count} groups, general settings first");
+        var top = Outline.Build(c, facts);
+        var items = Outline.All(top).ToList();
+        Expect(top.Count >= 6 && top[0].Kind == Item.What.General, $"outline: {top.Count} groups, general settings first");
         var sources = items.First(i => i.Kind == Item.What.HeatSource);
         double total = c.Bodies.Values.Sum(b => b.PowerW ?? 0);
         Expect(sources.Children.Count == c.Bodies.Values.Count(b => b.PowerW > 0) && sources.Text.Contains(F(total) + " W"),
@@ -157,7 +158,7 @@ static class Program
         Expect(mats.Children.Sum(m => m.Bodies.Count) == modelled, "outline: every modelled body has one material line");
         if (given != null)
         {
-            Expect(!items.Any(i => i.Todo), "outline: nothing to do with full choices: "
+            Expect(!top.Any(i => i.Todo), "outline: nothing to do with full choices: "
                    + string.Join("; ", items.Where(i => i.Todo).Select(i => i.Text)));
             var resist = items.First(i => i.Kind == Item.What.Contact);
             Expect(resist.Children.Count(x => x.CanDelete) == c.Contacts.Count, "outline: " + resist.Text);
@@ -172,7 +173,7 @@ static class Program
             bool deleted = Outline.Delete(one, d);
             Expect(deleted && (!d.Bodies.TryGetValue(one.Bodies[0], out BodyChoice bc) || bc.PowerW == null),
                    "delete takes the power off " + one.Bodies[0]);
-            var again = Outline.Build(d, facts).First(i => i.Kind == Item.What.HeatSource);
+            var again = Outline.All(Outline.Build(d, facts)).First(i => i.Kind == Item.What.HeatSource);
             Expect(again.Children.Count == sources.Children.Count - 1, "outline after the delete: " + again.Text);
         }
 
@@ -201,8 +202,9 @@ static class Program
             var g = Choices.Load(study.ChoicesPath);
             g.Goals = new List<string>(goals) { "not_an_output" };
             g.Save(study.ChoicesPath);
-            var tree = Outline.Build(g, facts, res).First(i => i.Kind == Item.What.Goals);
-            Expect(tree.Children.Count == temps.Count + 1 && tree.Children.Last().Todo, "tree: goals with values, an unknown one flagged: " + tree.Text);
+            var tree = Outline.All(Outline.Build(g, facts, res)).First(i => i.Kind == Item.What.Goals);
+            Expect(tree.Children.Count == temps.Count + 2 && tree.Children[0].Kind == Item.What.SurfaceGoal && tree.Children.Last().Todo,
+                   "tree: goals with values after the surface goals, an unknown one flagged: " + tree.Text);
             var d = Choices.Load(study.ChoicesPath);
             Expect(Outline.Delete(tree.Children.Last(), d) && d.Goals.SequenceEqual(goals), "tree: a goal deleted");
             d.Save(study.ChoicesPath);
@@ -293,6 +295,7 @@ static class Program
 
         // 9.-12. phase 2: equation goals, named radiative surfaces, goals, Delete all
         CheckEquations();
+        CheckTab();
         CheckSurfaces(exe, study, facts, given != null, work);
         CheckGoals(study, facts, res);
         CheckDeleteAll(study, facts);
@@ -1145,7 +1148,7 @@ static class Program
         var eq = r.Rows.Where(x => x.IsEquation).ToList();
         Expect(Math.Abs(eq[0].Value - (-0.75)) < 1e-12 && eq[0].Error == null && Math.Abs(eq[1].Value - 1) < 1e-12 && eq[1].Error == null,
                $"equations still see them: sum(Q_lid_to_*) = {eq[0].ValueText}, Q_lid_to_soc + 1 = {eq[1].ValueText}");
-        var tree = Outline.Build(c, facts, r).First(i => i.Kind == Item.What.Goals);
+        var tree = Outline.All(Outline.Build(c, facts, r)).First(i => i.Kind == Item.What.Goals);
         var named = tree.Children.FirstOrDefault(x => x.Key == "Q_lid_to_soc" && !x.Equation);
         Expect(!tree.Children.Any(x => x.Key == "Q_lid_to_tray") && named != null && named.Todo && named.Text.Contains("not in the mesh"),
                "tree: absent outputs not listed; a goal naming one says why: " + named?.Text);
@@ -1155,6 +1158,27 @@ static class Program
     }
 
     // 9. equation goals: the expression language on made-up outputs
+    // the foamtools tab: sections of buttons and flyouts, as Flow Simulation's (no SOLIDWORKS:
+    // its layout and that each command is a public method SOLIDWORKS can call by name)
+    static void CheckTab()
+    {
+        var boxes = Commands.Tab.Select(b => b.Name).ToList();
+        var buttons = Commands.Tab.SelectMany(b => b.Buttons).ToList();
+        var flyouts = Commands.Flyouts;
+        var callbacks = Commands.Items.Select(x => x.Callback).Concat(new[] { "CmdEnable", "CmdFlyout" }).ToList();
+        var missing = callbacks.Where(cb => typeof(Addin).GetMethod(cb, Type.EmptyTypes) == null).ToList();
+        Expect(boxes.SequenceEqual(new[] { "Study", "Input data", "Goals", "Run", "Results" }) && buttons.Count == 20 && flyouts.Length == 5
+               && Commands.Items.Length == Commands.Items.Select(x => x.Callback).Distinct().Count() && missing.Count == 0,
+               $"tab: {buttons.Count} buttons in {boxes.Count} sections ({string.Join(", ", boxes)}), {flyouts.Length} flyouts, "
+               + $"{Commands.Items.Length} commands each once, every callback public" + (missing.Count > 0 ? "; MISSING " + string.Join(", ", missing) : ""));
+        string Fly(string name) => string.Join(", ", flyouts.First(f => f.Name == name).Items.Select(x => x.Name));
+        Expect(Fly("Heat source") == "Volume source, Surface source" && Fly("Electronics") == "Two-resistor component, Heat pipe"
+               && Fly("Boundary condition") == "Domain faces, Outer wall" && Fly("Parametric study") == "What If, Goal Optimization"
+               && Fly("Goals") == "Volume goals, Contact goals, Surface goal, Global goals, Equation goal"
+               && flyouts.All(f => f.Items.All(x => Commands.Items.Any(i => i.Callback == x.Callback))),
+               "tab flyouts: " + string.Join("; ", flyouts.Select(f => f.Name + " (" + Fly(f.Name) + ")")));
+    }
+
     static void CheckEquations()
     {
         var values = new Dictionary<string, double>
@@ -1244,7 +1268,7 @@ static class Program
         Expect(back.ToJson() == c.ToJson() && back.Surfaces.Count == 1 && back.Surfaces["Solder mask"] == 0.9
                && bodies.All(b => back.Bodies[b].Surface == "Solder mask" && back.Bodies[b].Emissivity == null && back.EmissivityOf(b) == 0.9),
                "choices: two bodies on a named surface, read back");
-        var rad = Outline.Build(back, facts).FirstOrDefault(i => i.Kind == Item.What.Emissivity);
+        var rad = Outline.All(Outline.Build(back, facts)).FirstOrDefault(i => i.Kind == Item.What.Emissivity);
         if (back.Radiation)
         {
             var named = rad.Children.FirstOrDefault(x => x.Key == "Solder mask");
@@ -1265,7 +1289,7 @@ static class Program
             Expect(File.ReadAllText(study.Config) == yaml.Replace("   # Solder mask", ""), "a named surface renders as its emissivity");
             var d = Choices.Load(study.ChoicesPath);
             foreach (string b in bodies) d.SetSurface(b, "Solder mask", 0.9);
-            Expect(Outline.Delete(Outline.Build(d, facts).First(i => i.Kind == Item.What.Emissivity).Children.First(x => x.Key == "Solder mask"), d)
+            Expect(Outline.Delete(Outline.All(Outline.Build(d, facts)).First(i => i.Kind == Item.What.Emissivity).Children.First(x => x.Key == "Solder mask"), d)
                    && bodies.All(b => d.EmissivityOf(b) == null) && d.Surfaces.Count == 0, "tree: deleting a named surface's item");
         }
         else Console.WriteLine("(radiation off in these choices: the tree's surfaces and the config not checked)");
@@ -1295,11 +1319,12 @@ static class Program
                "config: a wall at 30 °C on x max and an adiabatic one on y max, each its own boundary");
         if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes it");
 
-        var tree = Outline.Build(back, facts);
+        var tree = Outline.All(Outline.Build(back, facts)).ToList();
         var dom = tree.First(i => i.Kind == Item.What.Domain && !i.Group);
         var bc = tree.First(i => i.Kind == Item.What.Domain && i.Group);
         var xmax = bc.Children.First(x => x.Key == "x+");
-        Expect(dom.Text == "Computational domain" && dom.CanDelete == (back.DomainMin != null) && bc.Text == "Boundary conditions"
+        Expect(dom.Text == "Computational domain" && dom.CanDelete == (back.DomainMin != null) && bc.Text == "Domain faces"
+               && tree.Any(i => i.Kind == Item.What.Folder && i.Key == Outline.BoundaryKey && i.Children.Contains(bc))
                && bc.Children.Count == 6 && xmax.Text == "x max: wall at 30 °C" && xmax.Tip.Contains("(chassis)")
                && bc.Children.First(x => x.Key == "y-").Text == "y min: open" && !bc.Children.First(x => x.Key == "y-").CanDelete
                && Addin.PageOf(xmax) == Addin.EditPage.Domain && Addin.PageOf(bc) == Addin.EditPage.Domain,
@@ -1401,7 +1426,7 @@ static class Program
             Expect(code == 0 && !File.ReadAllText(study.Config).Contains("unmatched_"), "the face taken out: no TODO for it");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with faces");
 
-            var rad = Outline.Build(noLost, facts).First(i => i.Kind == Item.What.Emissivity);
+            var rad = Outline.All(Outline.Build(noLost, facts)).First(i => i.Kind == Item.What.Emissivity);
             var named = rad.Children.FirstOrDefault(x => x.Key == "Solder mask");
             var own = rad.Children.FirstOrDefault(x => x.Faces.Count == 1 && x.Key == null);
             Expect(named != null && named.Faces.Count == 1 && named.Bodies.Count == 0 && named.Tip.Contains(names[0] + " face ")
@@ -1413,7 +1438,7 @@ static class Program
                    "tree: deleting a face's item drops the face (and its surface, now unused)");
             var both = Choices.Load(study.ChoicesPath);
             both.SetSurface(names[0], "Solder mask", 0.9);
-            var group = Outline.Build(both, facts).First(i => i.Kind == Item.What.Emissivity).Children.First(x => x.Key == "Solder mask");
+            var group = Outline.All(Outline.Build(both, facts)).First(i => i.Kind == Item.What.Emissivity).Children.First(x => x.Key == "Solder mask");
             Expect(group.Bodies.SequenceEqual(new[] { names[0] }) && group.Faces.Count == 1 && group.Tip.Contains("; "),
                    "tree: a body and a face of the same surface share one item: " + group.Tip);
         }
@@ -1482,19 +1507,19 @@ static class Program
                    $"config: pad's 3 W shared by area, {s0:G6} W on {names[0]}'s face (with its emissivity) and {s1:G6} W on {names[1]}'s");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a surface source");
 
-            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.SurfaceSource);
+            var group = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.SurfaceSource);
             var item = group.Children.SingleOrDefault();
             Expect(group.Group && group.Text == "Surface sources (3 W)" && item != null && item.Text == "pad: 3 W" && item.Key == "pad"
                    && item.Faces.Count == 2 && item.Tip.Contains("2 faces, shared by area") && item.Tip.EndsWith("a heater film")
                    && item.CanDelete && Addin.PageOf(item) == Addin.EditPage.SurfaceSource && Addin.PageOf(group) == Addin.EditPage.SurfaceSource,
                    "tree: the source by name and power; its faces in the tooltip: " + item?.Tip);
-            var heat = Outline.Build(back, facts).First(i => i.Kind == Item.What.HeatSource);
+            var heat = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.HeatSource);
             Expect(!heat.Todo, "tree: Heat sources isn't TODO with only a surface source");
             var fresh = Choices.Load(study.ChoicesPath);
             Expect(Outline.Delete(item, fresh) && fresh.Sources.Count == 0 && fresh.FaceChoices.Count == 1, "tree: Delete drops the source, not the face's emissivity");
             var all = Choices.Load(study.ChoicesPath);
             all.Sources.Add(new SourceChoice { Name = "b", PowerW = 1, Faces = { Face(names[1]) } });
-            Expect(Outline.DeleteAll(Outline.Build(all, facts).First(i => i.Kind == Item.What.SurfaceSource), all) == 2 && all.Sources.Count == 0,
+            Expect(Outline.DeleteAll(Outline.All(Outline.Build(all, facts)).First(i => i.Kind == Item.What.SurfaceSource), all) == 2 && all.Sources.Count == 0,
                    "Delete all: surface sources");
         }
         finally
@@ -1556,7 +1581,7 @@ static class Program
                    $"config: {body} rendered as the component CPU (junction, groups, theta, 12 W)");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a two-resistor component");
 
-            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.TwoResistor);
+            var group = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.TwoResistor);
             var item = group.Children.SingleOrDefault();
             Expect(group.Group && group.Text == "Two-resistor components (12 W)" && item != null
                    && item.Text == $"CPU: {body}, 12 W, θJC 0.5, θJB 4 K/W" && item.Key == "CPU" && item.Faces.Count == 2
@@ -1624,7 +1649,7 @@ static class Program
             Expect(code == 0 && hit.Success, $"config: {body}'s face rendered as a group with h 500 to 30 degC: {hit.Groups[1].Value}");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with an outer wall");
 
-            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.OuterWall);
+            var group = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.OuterWall);
             var item = group.Children.SingleOrDefault();
             Expect(group.Group && group.Text == "Outer walls (1)" && item != null && item.Text == "Cooler: h 500 W/m²/K, 30 °C"
                    && item.Key == "Cooler" && item.Faces.Count == 1 && item.Tip.Contains("Q_<region>_…cooler") && item.Tip.EndsWith("a cold plate")
@@ -1693,7 +1718,7 @@ static class Program
                    "config: the inlet faces are out of open_faces");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with two inlets");
 
-            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.Domain && i.Group);
+            var group = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.Domain && i.Group);
             var item = group.Children.Single(i => i.Key == vf);
             Expect(item.Text == $"{Choices.FaceText(vf)}: inlet velocity 0.5 m/s, 20 °C" && item.Tip.StartsWith("Air blown in") && item.CanDelete && !item.Todo,
                    "tree: the inlet face by its velocity and temperature: " + item.Text);
@@ -1751,7 +1776,7 @@ static class Program
             Expect(code == 0 && hit, $"config: {ff} an external inlet fan with its curve, as {name}");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a fan");
 
-            var item = Outline.Build(back, facts).First(i => i.Kind == Item.What.Domain && i.Group).Children.Single(i => i.Key == ff);
+            var item = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.Domain && i.Group).Children.Single(i => i.Key == ff);
             Expect(item.Text == $"{Choices.FaceText(ff)}: external inlet fan, 30 Pa at no flow, free delivery 0.02 m³/s"
                    && item.Tip.Contains("0 30; 0.01 20; 0.02 0") && item.CanDelete && !item.Todo,
                    "tree: the fan face by its curve's ends: " + item.Text);
@@ -1940,7 +1965,7 @@ static class Program
                    + $"(material {mat}, region {reg}, resistance {res})");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a heat pipe");
 
-            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.HeatPipe && i.Group);
+            var group = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.HeatPipe && i.Group);
             var item = group.Children.Single();
             Expect(group.Text == "Heat pipes (1)" && item.Text.StartsWith($"hp1: {pipe}, heat in from {from}, 0.25 K/W") && item.CanDelete
                    && item.Bodies.SequenceEqual(new[] { pipe }) && Addin.PageOf(item) == Addin.EditPage.HeatPipe,
@@ -2060,7 +2085,7 @@ static class Program
             Expect(code == 0 && hitOpen && hitFan, $"config: {fo} open behind a plate as {on}, the fan on {ff} with its plate");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with plates");
 
-            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.Domain && i.Group);
+            var group = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.Domain && i.Group);
             var io = group.Children.Single(i => i.Key == fo);
             var iff = group.Children.Single(i => i.Key == ff);
             Expect(io.Text == $"{Choices.FaceText(fo)}: open, perforated plate K 3.2" && io.CanDelete
@@ -2128,7 +2153,7 @@ static class Program
                    "config: the goal's faces as groups with goal: top, one with the pad's power too");
             if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a surface goal");
 
-            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.SurfaceGoal);
+            var group = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.SurfaceGoal);
             var item = group.Children.SingleOrDefault();
             Expect(group.Group && group.Text == "Surface goals (1)" && item != null && item.Text == $"Top: 2 faces of {body}" && item.Key == "Top"
                    && item.Faces.Count == 2 && item.Tip.StartsWith("T_mean_top, T_max_top, Q_top over: ") && item.Tip.EndsWith("the pad and beside it")
@@ -2274,14 +2299,15 @@ static class Program
                "goal table (Copy/CSV): equation goals with their expressions and errors");
         r2.AddEquations(back.EquationGoals);
         Expect(r2.Rows.Count == res.Rows.Count + 4, "working them out again replaces them");
-        var tree = Outline.Build(back, facts, r2).First(i => i.Kind == Item.What.Goals);
-        Expect(tree.Children.Count == 5 && tree.Children.Take(4).All(x => x.Equation && x.CanDelete) && tree.Children[3].Todo
-               && tree.Children[0].Text.StartsWith("Eq one: ") && tree.Children[3].Text.Contains("no output"),
-               "tree: equation goals with values, a broken one flagged: " + string.Join("; ", tree.Children.Select(x => x.Text)));
-        var noRun = Outline.Build(back, facts).First(i => i.Kind == Item.What.Goals);
-        Expect(noRun.Children[1].Text == $"heat_in = sum(Q_{ra}_to_*)" && noRun.Children[1].Equation, "tree before a run: the expression");
+        // the goals' rows: after the Surface goals group
+        var tree = Outline.All(Outline.Build(back, facts, r2)).First(i => i.Kind == Item.What.Goals).Children.Where(x => x.Kind == Item.What.Goals).ToList();
+        Expect(tree.Count == 5 && tree.Take(4).All(x => x.Equation && x.CanDelete) && tree[3].Todo
+               && tree[0].Text.StartsWith("Eq one: ") && tree[3].Text.Contains("no output"),
+               "tree: equation goals with values, a broken one flagged: " + string.Join("; ", tree.Select(x => x.Text)));
+        var noRun = Outline.All(Outline.Build(back, facts)).First(i => i.Kind == Item.What.Goals).Children.Where(x => x.Kind == Item.What.Goals).ToList();
+        Expect(noRun[1].Text == $"heat_in = sum(Q_{ra}_to_*)" && noRun[1].Equation, "tree before a run: the expression");
         var d = Choices.Load(study.ChoicesPath);
-        Expect(Outline.Delete(tree.Children[3], d) && d.EquationGoals.Count == 3 && d.Goals.Count == 1, "tree: an equation goal deleted");
+        Expect(Outline.Delete(tree[3], d) && d.EquationGoals.Count == 3 && d.Goals.Count == 1, "tree: an equation goal deleted");
         d.Save(study.ChoicesPath);  // kept: the goal table drawn later shows them
     }
 
@@ -2293,18 +2319,29 @@ static class Program
         // General settings and Computational domain are single items (Edit), the rest groups
         Expect(items.Where(i => i.Kind != Item.What.General && i.Kind != Item.What.Info && i.Text != "Computational domain").All(i => i.Group),
                "every group of the tree is marked a group (Insert, Delete all)");
+        // a surface source and a surface goal (on a modelled body's made-up face: the tree only names it)
+        string body = facts.Bodies.Count > 0 ? facts.Bodies[0].Name : facts.Exported.First().Name;
+        var face = new FaceChoice { Body = body, AreaM2 = 1e-4, PointM = new[] { 0.0, 0, 0 } };
+        c.Sources.Add(new SourceChoice { Name = "film", PowerW = 2, Faces = { face } });
+        c.SurfaceGoals.Add(new SurfaceGoalChoice { Name = "Top", Faces = { face } });
         int contacts = c.Contacts.Count, goals = c.Goals.Count + c.EquationGoals.Count, powers = c.Bodies.Values.Count(b => b.PowerW > 0);
-        var groups = items.Where(i => i.Group).ToDictionary(i => i.Kind);
+        var all = Outline.All(Outline.Build(c, facts)).ToList();
+        var groups = all.Where(i => i.Group && i.Kind != Item.What.Folder).ToDictionary(i => i.Kind);
+        var folders = all.Where(i => i.Kind == Item.What.Folder).ToDictionary(i => i.Key);
         int n = Outline.DeleteAll(groups[Item.What.Contact], c);
         Expect(n == contacts && c.Contacts.Count == 0, $"Delete all: {n} contact resistances");
-        n = Outline.DeleteAll(groups[Item.What.HeatSource], c);
-        Expect(n == powers && c.Bodies.Values.All(b => b.PowerW == null), $"Delete all: {n} heat sources");
+        n = Outline.DeleteAll(folders[Outline.HeatKey], c);
+        Expect(n == powers + 1 && c.Bodies.Values.All(b => b.PowerW == null) && c.Sources.Count == 0,
+               $"Delete all on the Heat sources folder: {n} volume and surface sources");
         n = Outline.DeleteAll(groups[Item.What.Goals], c);
-        Expect(n == goals && c.Goals.Count == 0 && c.EquationGoals.Count == 0, $"Delete all: {n} goals");
+        Expect(n == goals + 1 && c.Goals.Count == 0 && c.EquationGoals.Count == 0 && c.SurfaceGoals.Count == 0,
+               $"Delete all on Goals: {n} goals, the surface goal inside too");
+        Expect(Outline.DeleteAll(Outline.InputData(c, facts), c) == 0 && Outline.DeleteAll(Outline.Parametric(study), c) == 0,
+               "no Delete all on Input data or Parametric studies");
         n = Outline.DeleteAll(groups[Item.What.Material], c);
         Expect(c.Bodies.Values.All(b => b.Material == null), $"Delete all: {n} materials (the CAD's from then on)");
         c.Exclude.Add("x");
-        n = Outline.DeleteAll(Outline.Build(c, facts).First(i => i.Kind == Item.What.LeaveOut), c);
+        n = Outline.DeleteAll(Outline.All(Outline.Build(c, facts)).First(i => i.Kind == Item.What.LeaveOut), c);
         Expect(n >= 1 && c.Exclude.Count == 0, "Delete all: bodies left out");
         Expect(Outline.DeleteAll(Outline.Studies(study), c) == 0, "Delete all doesn't delete studies");
     }
@@ -2389,6 +2426,14 @@ static class Program
                 form.Show();
                 Application.DoEvents();
                 var tv = st.Controls.OfType<TreeView>().Single();
+                // Flow Simulation's analysis tree: the studies, Input data, Parametric studies;
+                // at first the top and the folders open, the groups closed
+                var topText = tv.Nodes.Cast<TreeNode>().Select(n => ((Item)n.Tag).Text).ToList();
+                var firstOpen = st.OpenPaths.ToList();
+                Expect(topText.Count == 3 && topText[0].StartsWith("Studies of ") && topText[1] == "Input data" && topText[2] == "Parametric studies"
+                       && firstOpen.Contains("Folder|input|Input data") && firstOpen.Contains("Folder|input|Input data/Folder|heat|Heat sources")
+                       && firstOpen.Contains("Folder|parametric|Parametric studies") && !firstOpen.Any(x => x.EndsWith("|Solid materials")),
+                       "tree: " + string.Join(", ", topText) + "; open at first: " + firstOpen.Count + " (top and folders)");
                 tv.ExpandAll();
                 var nodes = new List<TreeNode>();
                 void Walk(TreeNodeCollection ns) { foreach (TreeNode n in ns) { nodes.Add(n); Walk(n.Nodes); } }
@@ -2414,7 +2459,8 @@ static class Program
                     var m = MenuOn(n);
                     var ins = m.FirstOrDefault(x => x.StartsWith("Insert "));
                     var it = (Item)n.Tag;
-                    bool canEmpty = it.Kind != Item.What.WhatIf && (it.Children.Any(x => x.CanDelete) || (it.Kind == Item.What.LeaveOut && it.Bodies.Count > 0));
+                    bool canEmpty = it.Kind != Item.What.WhatIf && it.Kind != Item.What.GoalOpt
+                                    && it.All().Any(x => x.CanDelete || (x.Kind == Item.What.LeaveOut && x.Group && x.Bodies.Count > 0));
                     allInsert &= ins != null && m.Contains("Delete all…") == canEmpty;
                     report.Add(((Item)n.Tag).Kind + ": " + ins);
                 }
@@ -2427,6 +2473,29 @@ static class Program
                 foreach (var x in menu.Items.OfType<ToolStripMenuItem>().Where(x => x.Text.StartsWith("Insert ") && x.Text.Contains("goal"))) x.PerformClick();
                 Expect(host.Inserts.SequenceEqual(new[] { GoalKind.Volume, GoalKind.Contact, GoalKind.Surface, GoalKind.Global, GoalKind.Equation }),
                        "Goals menu items open the five kinds: " + string.Join(", ", host.Inserts));
+
+                // a folder's menu inserts into each of its groups; Input data none
+                var folderMenus = new Dictionary<string, string[]>
+                {
+                    [Outline.HeatKey] = new[] { "Insert volume source…", "Insert surface source…" },
+                    [Outline.BoundaryKey] = new[] { "Insert boundary condition…", "Insert outer wall…" },
+                    [Outline.ElectronicsKey] = new[] { "Insert two-resistor component…", "Insert heat pipe…" },
+                    [Outline.ParametricKey] = new[] { "Insert What If analysis…", "Insert Goal Optimization…" },
+                };
+                foreach (var fm in folderMenus)
+                {
+                    var m = MenuOn(Node(i => i.Kind == Item.What.Folder && i.Key == fm.Key));
+                    Expect(m.Where(x => x.StartsWith("Insert")).SequenceEqual(fm.Value) && !m.Contains("Edit…"),
+                           $"tree menu on the {fm.Key} folder: " + string.Join(", ", m.Where(x => x.StartsWith("Insert") || x.StartsWith("Delete"))));
+                }
+                var inputMenu = MenuOn(Node(i => i.Kind == Item.What.Folder && i.Key == Outline.InputKey));
+                Expect(!inputMenu.Any(x => x.StartsWith("Insert") || x.StartsWith("Delete all") || x == "Edit…"),
+                       "tree menu on Input data: no Insert, Delete all or Edit");
+                MenuOn(Node(i => i.Kind == Item.What.Folder && i.Key == Outline.HeatKey));
+                menu.Items.OfType<ToolStripMenuItem>().First(x => x.Text == "Insert surface source…").PerformClick();
+                var opened = host.Edits.LastOrDefault();
+                Expect(opened != null && opened.Group && opened.Kind == Item.What.SurfaceSource && Addin.PageOf(opened) == Addin.EditPage.SurfaceSource,
+                       "Heat sources ▸ Insert surface source… opens the surface source page for a new one");
 
                 // a double click on the equation goal, as mouse messages to the tree
                 var eq = Node(i => i.Equation && i.Key == "Eq tree");
@@ -2464,8 +2533,41 @@ static class Program
                 tv.SelectedNode = Node(i => i.Group && i.Kind == Item.What.Goals);
                 q = Answering(6, () => delAll.PerformClick());
                 var after = Choices.Load(study.ChoicesPath);
-                Expect(q != null && after.EquationGoals.Count == 0 && after.Goals.Count == 0 && host.Changes.Count == 1,
+                Expect(q != null && after.EquationGoals.Count == 0 && after.Goals.Count == 0 && (host.Changes.Count == 1) == (c0.SurfaceGoals.Count == 0),
                        "Delete all on Goals, answered Yes: goals and equation goals out of the choices file");
+
+                // with a surface goal inside, Delete all on Goals takes it out and renders
+                var withGoal = Choices.Load(study.ChoicesPath);
+                var facts = study.LoadFacts();
+                string body = facts.Bodies.Count > 0 ? facts.Bodies[0].Name : facts.Exported.First().Name;
+                withGoal.SurfaceGoals.Add(new SurfaceGoalChoice { Name = "TreeTop", Faces = { new FaceChoice { Body = body, AreaM2 = 1e-4, PointM = new[] { 0.0, 0, 0 } } } });
+                withGoal.Save(study.ChoicesPath);
+                st.Reload(true);
+                nodes.Clear();
+                Walk(tv.Nodes);
+                int changes = host.Changes.Count;
+                tv.SelectedNode = Node(i => i.Group && i.Kind == Item.What.Goals);
+                q = Answering(6, () => delAll.PerformClick());
+                ch = host.Changes.LastOrDefault();
+                Expect(q != null && host.Changes.Count == changes + 1 && ch.c.SurfaceGoals.Count == 0,
+                       $"Delete all on Goals with a surface goal: it goes too, then rendered (\"{ch.what}\")");
+
+                // what's open survives a power changing in a group's text
+                withGoal = Choices.Load(study.ChoicesPath);
+                string hot = withGoal.Bodies.FirstOrDefault(kv => kv.Value.PowerW > 0).Key ?? body;
+                tv.ExpandAll();
+                Node(i => i.Kind == Item.What.Material && i.Group).Collapse();
+                var openBefore = st.OpenPaths.ToList();
+                withGoal.Body(hot).PowerW = (withGoal.Bodies.TryGetValue(hot, out BodyChoice hb) ? hb.PowerW ?? 0 : 0) + 1.5;
+                withGoal.Save(study.ChoicesPath);
+                string heatBefore = Node(i => i.Kind == Item.What.Folder && i.Key == Outline.HeatKey).Text;
+                st.Reload(true);
+                nodes.Clear();
+                Walk(tv.Nodes);
+                var openAfter = st.OpenPaths.ToList();
+                string heatAfter = Node(i => i.Kind == Item.What.Folder && i.Key == Outline.HeatKey).Text;
+                Expect(heatAfter != heatBefore && openAfter.SequenceEqual(openBefore) && !openAfter.Any(x => x.EndsWith("|Solid materials")),
+                       $"open groups kept through \"{heatBefore}\" → \"{heatAfter}\" ({openAfter.Count} open, Solid materials still closed)");
                 form.Close();
             }
         }

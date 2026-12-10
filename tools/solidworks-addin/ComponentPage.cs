@@ -141,7 +141,7 @@ namespace Foamtools.SolidWorksAddin
             c.Bodies.TryGetValue(body, out BodyChoice bc);
             if (bc?.PowerW is double p && Math.Abs(p - power.Value) > 1e-9 * Math.Max(1, p))
             {
-                Warn($"Two-resistor component: {body} has a heat source of {F(p)} W (Heat sources); the component's power takes its place. "
+                Warn($"Two-resistor component: {body} has a volume source of {F(p)} W (Heat sources, Volume sources); the component's power takes its place. "
                      + $"Set the heat generation rate here to {F(p)} W to move it into the component, or delete that heat source first.");
                 return false;
             }

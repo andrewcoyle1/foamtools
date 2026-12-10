@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.21.0)
+# foamtools add-in for SOLIDWORKS (0.22.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -41,6 +41,15 @@ deleted one goes to the Recycle Bin.
 
 ## The foamtools tab (parts and assemblies) and menu
 
+The tab is in sections, as Flow Simulation's (0.22.0): Study (Study, Study tree, Clone
+study), Input data (General, Domain, Boundary condition ▾, Leave out, Material, Heat
+source ▾, Radiative surface, Contact resistance, Electronics ▾, Mesh level), Goals ▾, Run
+(Run, Watch) and Results (Results, Report, Compare, Parametric study ▾). A ▾ button opens a
+list: Boundary condition (Domain faces, Outer wall), Heat source (Volume source, Surface
+source), Electronics (Two-resistor component, Heat pipe), Goals (Volume goals, Contact
+goals, Surface goal, Global goals, Equation goal), Parametric study (What If, Goal
+Optimization). The foamtools menu lists every command once.
+
 | Command | Page |
 |---|---|
 | Study | shows the task pane |
@@ -49,23 +58,23 @@ deleted one goes to the Recycle Bin.
 | Domain | the computational domain (automatic, or a box in mm) and each of its six faces: open (still ambient air; the default), a still wall where the domain is (adiabatic or at a temperature), an outer wall with a heat transfer coefficient to an external fluid (0.12.0, not with radiation yet; drawn teal), the mounting face (an adiabatic wall moved to the bodies, which stand on it), or an inlet (0.15.0; Flow Simulation's Flow Openings, Inlet Velocity in m/s normal to the face or Inlet Mass Flow in g/s through the whole face, at a temperature: its help "Create an Opening Condition", `UG_HTML/main/t/a7.html`; open faces are its Environment Pressure; not with radiation yet; drawn green; outputs `m_`, `H_`, `p_inlet_<face>`, the mean gauge pressure), or an External Inlet Fan (0.16.0; its help "Create a Fan", `t/98.html`, and "Define a Fan", `t/16.html`: a fan curve typed as `m³/s Pa; m³/s Pa; ...`, volume flow against total pressure rise from no flow; ambient air drawn in; drawn violet; rendered as `fan_<face>`); an open face or a fan may have a Perforated Plate (0.17.0; its help "Perforated Plates", `t/6g.html`, and "Perforated Plate's Properties", `t/2s.html`: Complex holes, a loss coefficient on the incoming flow, Δp = K ρU²/2; 0: none; the hole shapes worked out from a free area ratio aren't offered, their relation isn't in the help; an open face with a plate is rendered on its own, `open_<face>`; shown and deleted in the face's tree item); an emissivity for walls (0: the default). One face at least stays open, one at most is the mounting face. While the page is open the box is drawn in the model, each face a thin see-through slab: open blue, adiabatic wall grey, wall at a temperature orange, mounting face dark grey (temporary bodies: nothing is added to the part) |
 | Leave out | bodies not to model, picked in the model or the Solid Bodies folder |
 | Material | for the picked bodies: the CAD's, the library's, or a new one (k one value, or kx, ky, kz for a board) |
-| Heat source | power per body (W); ticks make the bodies' maximum and mean temperatures goals |
-| Surface source | power on faces (Flow Simulation's surface source): a name, the faces picked (faces only) and the W in all, shared among them by area at the import. The case puts it into the solid's cells beside the faces (cht-steady 0.17.0). In the tree under Surface sources, named with its W; the faces in the tooltip, highlighted on a click |
-| Outer wall | Flow Simulation's Outer Wall with a Heat Transfer Coefficient and the External Fluid Temperature (0.12.0; its help "Specify Wall Parameters", `UG_HTML/main/t/3z.html`, and "Create a Wall Condition", `a3.html`): the faces picked (faces only) lose Q = h (T_f − T_w) A to a fluid outside the model (a cold plate, a liquid loop, a chassis) and touch nothing in it: what they touch sees an adiabatic face (cht-steady 0.22.0). A name, h (W/m²/K), T_f (°C). Their heat is the output `Q_<region>_<group>` (the group ends in the name in lower case), counted in the energy balance. In the tree under Outer walls. A domain face can be an outer wall too (the Domain page; not with radiation yet) |
-| Heat pipe | a heat pipe as Flow Simulation's (0.19.0; its help "Heat Pipes", `t/5x.html`, and "Create a Heat Pipe", `t/9c.html`): the Component to Apply Heat Pipe (one body), the Effective Thermal Resistance in K/W "applied to the Heat in Faces only", the conductivity (50000 W/(m K), Flow Simulation's) and a name. Flow Simulation picks the heat-in faces; here the bodies touching the pipe at them are picked, since the resistance goes on those contacts (R'' = R x their contact area in all, shown on the page). Its other contacts (the heat-out faces) are perfect, as in Flow Simulation. A body with a chosen material, a two-resistor component, or a contact resistance on a heat-in pair is refused. In the tree under Heat pipes |
-| Two-resistor component | a chip as Flow Simulation's two-resistor component (0.11.0; its Tutorial "Specifying Two-Resistor Components", `T_HTML/main/t/7o.html`, and Technical Reference "Two-resistor Components", `TR_HTML/main/t/1x.html`): the package's top face(s) (θJC, junction to case), its bottom face(s) on the board (θJB, junction to board), both K/W from its data sheet, the heat generation rate (W) and a name. Flow Simulation asks for the top face only and takes the opposite one; here both are picked (faces only, of one body). The body becomes the junction, a high-conductivity body (k 1000 W/(m K)) whose other faces are adiabatic (cht-steady 0.21.0). Its junction temperature is the volume goal `T_max_<region>`. A body with a contact resistance is refused (θ takes its place). The component's power replaces the body's own heat source (0.20.2): a new component takes it as its power once its faces are picked (until the power is typed), OK moves it into the component, and a different power is refused, the page left open. In the tree under Two-resistor components |
+| Heat source ▸ Volume source | power per body (W; Flow Simulation's volume source); ticks make the bodies' maximum and mean temperatures goals |
+| Heat source ▸ Surface source | power on faces (Flow Simulation's surface source): a name, the faces picked (faces only) and the W in all, shared among them by area at the import. The case puts it into the solid's cells beside the faces (cht-steady 0.17.0). In the tree under Surface sources, named with its W; the faces in the tooltip, highlighted on a click |
+| Boundary condition ▸ Outer wall | Flow Simulation's Outer Wall with a Heat Transfer Coefficient and the External Fluid Temperature (0.12.0; its help "Specify Wall Parameters", `UG_HTML/main/t/3z.html`, and "Create a Wall Condition", `a3.html`): the faces picked (faces only) lose Q = h (T_f − T_w) A to a fluid outside the model (a cold plate, a liquid loop, a chassis) and touch nothing in it: what they touch sees an adiabatic face (cht-steady 0.22.0). A name, h (W/m²/K), T_f (°C). Their heat is the output `Q_<region>_<group>` (the group ends in the name in lower case), counted in the energy balance. In the tree under Outer walls. A domain face can be an outer wall too (the Domain page; not with radiation yet) |
+| Electronics ▸ Heat pipe | a heat pipe as Flow Simulation's (0.19.0; its help "Heat Pipes", `t/5x.html`, and "Create a Heat Pipe", `t/9c.html`): the Component to Apply Heat Pipe (one body), the Effective Thermal Resistance in K/W "applied to the Heat in Faces only", the conductivity (50000 W/(m K), Flow Simulation's) and a name. Flow Simulation picks the heat-in faces; here the bodies touching the pipe at them are picked, since the resistance goes on those contacts (R'' = R x their contact area in all, shown on the page). Its other contacts (the heat-out faces) are perfect, as in Flow Simulation. A body with a chosen material, a two-resistor component, or a contact resistance on a heat-in pair is refused. In the tree under Heat pipes |
+| Electronics ▸ Two-resistor component | a chip as Flow Simulation's two-resistor component (0.11.0; its Tutorial "Specifying Two-Resistor Components", `T_HTML/main/t/7o.html`, and Technical Reference "Two-resistor Components", `TR_HTML/main/t/1x.html`): the package's top face(s) (θJC, junction to case), its bottom face(s) on the board (θJB, junction to board), both K/W from its data sheet, the heat generation rate (W) and a name. Flow Simulation asks for the top face only and takes the opposite one; here both are picked (faces only, of one body). The body becomes the junction, a high-conductivity body (k 1000 W/(m K)) whose other faces are adiabatic (cht-steady 0.21.0). Its junction temperature is the volume goal `T_max_<region>`. A body with a contact resistance is refused (θ takes its place). The component's power replaces the body's own heat source (0.20.2): a new component takes it as its power once its faces are picked (until the power is typed), OK moves it into the component, and a different power is refused, the page left open. In the tree under Two-resistor components |
 | Radiative surface | On bodies (all their faces) or single faces, picked in the graphics area. Flow Simulation's list: Blackbody wall (ε 1), Whitebody wall (ε 0), your named surfaces, the default, or a value of your own (saved under a name if given) |
 | Contact resistance | two touching bodies, R in K/W across the contact (the page shows the area found) or m²K/W |
 | Mesh level | snappyHexMesh surface level for the picked bodies (or automatic, from the wall thickness) |
-| Goals | volume goals: the picked bodies' maximum and mean temperatures |
-| Surface goal | a goal on faces of one body (Flow Simulation's surface goal): a name and the faces picked (faces only). The case reports their mean and maximum temperature and the heat into the body, `T_mean_`, `T_max_` and `Q_<name in lower case>` (cht-steady 0.18.0), shown in the Goals group and the goal table. In the tree under Surface goals; also Insert surface goal on Goals. Not the same as contact goals (below: everything across a contact) |
-| Equation goal | a goal worked out from outputs (below) |
+| Goals ▸ Volume goals | the picked bodies' maximum and mean temperatures (Contact goals and Global goals: below, Goals) |
+| Goals ▸ Surface goal | a goal on faces of one body (Flow Simulation's surface goal): a name and the faces picked (faces only). The case reports their mean and maximum temperature and the heat into the body, `T_mean_`, `T_max_` and `Q_<name in lower case>` (cht-steady 0.18.0), shown in the Goals group and the goal table. In the tree under Surface goals; also Insert surface goal on Goals. Not the same as contact goals (below: everything across a contact) |
+| Goals ▸ Equation goal | a goal worked out from outputs (below) |
 | Study tree | shows the study tree |
 | Run | the Run dialog (below) |
 | Results | reads the case's results into the goal table (asks to pull first if they aren't here) |
 | Report | Flow Simulation's Report (its help, Report, `UG_HTML/main/t/6y.html`: "analysis report in ... HTML file formats"; 0.14.0): `foamtools report` of the active study's case with its choices into `report.html` in the study's folder, then opened in the browser. One self-contained page (no files beside it, no network): the goals (equation goals worked out as in the goal table) with delta, criterion and progress, the energy balance, a goal plot per goal (hover for values), the cut plots, the setup as solved (the config's materials, regions, boundaries, contacts; body notes from the choices) and every output. Also step 8 in the task pane |
-| What If | the active study's What If analysis (the last one; a new one if it has none; more in the study tree): below |
-| Goal Optimization | the active study's Goal Optimization (the last one; a new one if it has none; more in the study tree): below |
+| Parametric study ▸ What If | the active study's What If analysis (the last one; a new one if it has none; more in the study tree): below |
+| Parametric study ▸ Goal Optimization | the active study's Goal Optimization (the last one; a new one if it has none; more in the study tree): below |
 | Compare | the goals of the configuration's studies and What If design points side by side, and (0.20.0) other configurations' and other documents' studies: below |
 
 Bodies selected before a command go into its page. OK saves the choices and renders the
@@ -253,15 +262,35 @@ equation goals. A folder that isn't foamtools' is refused; none is listed twice.
 
 ## The study tree (a FeatureManager tab)
 
+Laid out as Flow Simulation's analysis tree (0.22.0):
+
+```
+Studies of <configuration>
+Input data
+  General settings, Computational domain
+  Boundary conditions: Domain faces, Outer walls
+  Bodies left out, Solid materials
+  Heat sources: Volume sources, Surface sources
+  Radiative surfaces, Contact resistances
+  Electronics: Two-resistor components, Heat pipes
+  Mesh
+  Goals: Surface goals, then the goals
+Parametric studies: What If analyses, Goal Optimizations
+```
+
+At first the top and the folders are open; after that the tree keeps what you opened
+and closed, also when a count or a power in a name changes. A folder's warning (`⚠`) says
+something inside needs you.
+
 First the configuration's studies (▶ the active one, and whether it has a config or
 results): double click makes one active; right click to clone or rename, or *Compare
-studies…*; Delete sends one to the Recycle Bin. Then the study's What If analyses: each
+studies…*; Delete sends one to the Recycle Bin. Under Parametric studies, the study's What If analyses: each
 with its input variables and design points (`*` edited, and their state); double click
 opens it (on the group: a new one, its name asked), right click *Compare design points…*,
 Delete sends its files to the Recycle Bin (a built sweep in `cases` stays). Then its Goal
 Optimizations (0.18.0): each with its definition and calculations (value → goal); double
 click opens it (on the group: a new one), Delete sends its file and its steps' sweep files
-to the Recycle Bin. Then the active study's
+to the Recycle Bin. Under Input data, the active study's
 choices as Flow Simulation's analysis tree lists its input: general settings, the
 computational domain, boundary conditions (one per domain face, e.g. `x max: wall at 30 °C`),
 bodies left out, materials (grouped, with k), heat sources (with the total), radiative surfaces,
@@ -272,8 +301,9 @@ what it applies to (bodies, faces such as `lid face 431.7 mm²`, a contact's are
 is in the tooltip. A click selects an item's bodies and faces in the
 model; a double click opens its page (on a group: a new item; on an equation goal: its
 page); Delete takes the setting out. Right click a group, as in Flow Simulation: Insert
-(a new item from the bodies selected; the Goals group offers volume, surface, global and
-equation goals) and Delete all (asks first). Items in red need something (`⚠`): a body without
+(a new item from the bodies selected; the Goals folder offers volume, contact, surface,
+global and equation goals; a folder such as Heat sources offers one per group in it) and
+Delete all (asks first; on a folder, every group in it; on Goals, the surface goals too). Items in red need something (`⚠`): a body without
 material or emissivity, a contact that doesn't touch, a run that didn't finish or whose
 energy balance isn't closed. The header says how many TODO the config still has.
 

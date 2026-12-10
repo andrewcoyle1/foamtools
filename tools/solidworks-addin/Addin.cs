@@ -432,6 +432,11 @@ namespace Foamtools.SolidWorksAddin
 
         public void CmdGoals() => OnActive((d, s) => Open(() => new VolumeGoalsPage(this, d, s, Picked(d, s))));
         public void CmdEquationGoal() => OnActive((d, s) => Open(() => new EquationGoalPage(this, d, s)));
+        public void CmdContactGoals() => OnActive((d, s) => InsertGoal(d, s, GoalKind.Contact));
+        public void CmdGlobalGoals() => OnActive((d, s) => InsertGoal(d, s, GoalKind.Global));
+
+        /// <summary>A flyout on the tab opened: its items are fixed (Commands.Tab), nothing to do.</summary>
+        public void CmdFlyout() { }
 
         public void CmdRun() => OnActive((d, s) => { ShowPane(); pane?.OpenRun(); });
         public void CmdResults() => OnActive((d, s) => { ShowPane(); pane?.LoadResults(); });

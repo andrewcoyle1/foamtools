@@ -53,6 +53,7 @@ namespace Foamtools.SolidWorksAddin
             BackColor = SystemColors.Window;
             header.Font = new Font(Font, FontStyle.Bold);
             var insert = menu.Items.Add("Insert…", null, (o, e) => EditSelected());
+            var inserts = new List<ToolStripItem>();  // a folder's: one per group in it
             var goals = new[]
             {
                 menu.Items.Add("Insert volume goals…", null, (o, e) => InsertGoal(GoalKind.Volume)),
@@ -80,18 +81,30 @@ namespace Foamtools.SolidWorksAddin
                 var item = tree.SelectedNode?.Tag as Item;
                 bool isStudy = item != null && item.Kind == Item.What.Study && item.Key != null;
                 bool group = item != null && item.Group;
+                bool folder = item != null && item.Kind == Item.What.Folder;
                 // Visible reads false until the menu is on screen: decide with locals
-                bool canInsert = group && item.Kind != Item.What.Goals && item.Kind != Item.What.Study;
+                bool canInsert = group && CanInsert(item);
                 bool whatIf = item != null && item.Kind == Item.What.WhatIf && item.Key != null;
                 bool isGoals = item != null && item.Kind == Item.What.Goals;
                 bool canEmpty = group && item.Kind != Item.What.Study && item.Kind != Item.What.WhatIf && item.Kind != Item.What.GoalOpt;
+                foreach (var x in inserts) { menu.Items.Remove(x); x.Dispose(); }
+                inserts.Clear();
+                // a folder inserts into each of its groups (Input data: too many, from the groups themselves)
+                if (folder && item.Key != Outline.InputKey)
+                    foreach (Item child in item.Children.Where(x => x.Group && CanInsert(x)))
+                    {
+                        Item target = child;
+                        var add = new ToolStripMenuItem("Insert " + Noun(child.Kind) + "…", null, (o2, e2) => Edit(target));
+                        menu.Items.Insert(inserts.Count, add);
+                        inserts.Add(add);
+                    }
                 insert.Visible = canInsert;
                 if (canInsert) insert.Text = "Insert " + Noun(item.Kind) + "…";
                 foreach (var g in goals) g.Visible = isGoals;
                 deleteAll.Visible = canEmpty;
-                deleteAll.Enabled = canEmpty && (item.Children.Any(x => x.CanDelete) || (item.Kind == Item.What.LeaveOut && item.Bodies.Count > 0));
-                groupLine.Visible = canInsert || canEmpty || isGoals;
-                edit.Visible = !group;
+                deleteAll.Enabled = canEmpty && item.All().Any(x => x.CanDelete || (x.Kind == Item.What.LeaveOut && x.Group && x.Bodies.Count > 0));
+                groupLine.Visible = canInsert || canEmpty || isGoals || inserts.Count > 0;
+                edit.Visible = !group && !folder;
                 edit.Enabled = item != null && item.Kind != Item.What.Info && item.Kind != Item.What.Study;
                 select.Enabled = item != null && (item.Bodies.Count > 0 || item.Faces.Count > 0);
                 delete.Enabled = item != null && item.CanDelete;
@@ -132,7 +145,9 @@ namespace Foamtools.SolidWorksAddin
             tree.BeginUpdate();
             try
             {
-                var open = new HashSet<string>(Nodes(tree.Nodes).Where(n => n.IsExpanded).Select(n => n.FullPath));
+                // what's open, by who the items are (a count or a value in a text changes)
+                var open = new HashSet<string>(Nodes(tree.Nodes).Where(n => n.IsExpanded).Select(PathOf));
+                bool shown = tree.Nodes.Count > 0;  // else the first look: the top and the folders open
                 tree.Nodes.Clear();
                 if (s == null)
                 {
@@ -156,12 +171,12 @@ namespace Foamtools.SolidWorksAddin
                 int todo = TodoCount(s.Config);
                 header.Text = $"foamtools: {s.Title()}" + (s.Variant != null || s.Title() != s.Configuration ? $" ({s.Configuration})" : "") + Environment.NewLine
                     + (File.Exists(s.Config) ? (todo == 0 ? "config ready (0 TODO)" : $"config: {todo} TODO") : "no config yet: 1 Geometry");
+                // Flow Simulation's analysis tree: the projects, Input Data, Parametric Studies
                 tree.Nodes.Add(Node(Outline.Studies(s)));
-                tree.Nodes.Add(Node(Outline.WhatIfs(s)));
-                tree.Nodes.Add(Node(Outline.GoalOptimizations(s)));
-                foreach (Item item in Outline.Build(c, f, r)) tree.Nodes.Add(Node(item));
+                tree.Nodes.Add(Node(Outline.InputData(c, f, r)));
+                tree.Nodes.Add(Node(Outline.Parametric(s)));
                 foreach (TreeNode n in Nodes(tree.Nodes))
-                    if (open.Contains(n.FullPath) || (open.Count == 0 && n.Level == 0)) n.Expand();
+                    if (shown ? open.Contains(PathOf(n)) : n.Level == 0 || ((Item)n.Tag).Folder) n.Expand();
             }
             finally { tree.EndUpdate(); }
         }
@@ -173,6 +188,15 @@ namespace Foamtools.SolidWorksAddin
             foreach (Item child in item.Children) n.Nodes.Add(Node(child));
             return n;
         }
+
+        /// <summary>A node's place in the tree by its items' ids, not their texts.</summary>
+        static string PathOf(TreeNode n) => (n.Parent == null ? "" : PathOf(n.Parent) + "/") + ((Item)n.Tag).Id;
+
+        /// <summary>The open nodes' places (check\ reads it).</summary>
+        public IEnumerable<string> OpenPaths => Nodes(tree.Nodes).Where(n => n.IsExpanded).Select(PathOf).ToList();
+
+        static bool CanInsert(Item group) =>
+            group.Kind != Item.What.Goals && group.Kind != Item.What.Study && group.Kind != Item.What.Folder && group.Kind != Item.What.Info;
 
         static IEnumerable<TreeNode> Nodes(TreeNodeCollection nodes)
         {
@@ -237,7 +261,7 @@ namespace Foamtools.SolidWorksAddin
 
         static string Noun(Item.What kind) =>
             kind == Item.What.LeaveOut ? "bodies to leave out" : kind == Item.What.Material ? "solid material"
-            : kind == Item.What.HeatSource ? "heat source" : kind == Item.What.SurfaceSource ? "surface source" : kind == Item.What.Emissivity ? "radiative surface"
+            : kind == Item.What.HeatSource ? "volume source" : kind == Item.What.SurfaceSource ? "surface source" : kind == Item.What.Emissivity ? "radiative surface"
             : kind == Item.What.Contact ? "contact resistance" : kind == Item.What.MeshLevel ? "mesh level"
             : kind == Item.What.Domain ? "boundary condition" : kind == Item.What.SurfaceGoal ? "surface goal"
             : kind == Item.What.TwoResistor ? "two-resistor component" : kind == Item.What.OuterWall ? "outer wall"
@@ -260,8 +284,9 @@ namespace Foamtools.SolidWorksAddin
                                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
             var c = study.LoadChoices(Settings.Load());
+            bool rendered = item.Kind != Item.What.Goals || c.SurfaceGoals.Count > 0;  // surface goals are in the config
             if (Outline.DeleteAll(item, c) == 0) return;
-            if (item.Kind == Item.What.Goals)
+            if (!rendered)
             {
                 c.Save(study.ChoicesPath);  // goals aren't in the config: nothing to render
                 Reload(true);
@@ -277,7 +302,13 @@ namespace Foamtools.SolidWorksAddin
 
         void EditSelected()
         {
-            if (study == null || !(tree.SelectedNode?.Tag is Item item) || item.Kind == Item.What.Info) return;
+            if (tree.SelectedNode?.Tag is Item item) Edit(item);
+        }
+
+        /// <summary>Opens an item's page (a group's: a new one), its window or its study.</summary>
+        void Edit(Item item)
+        {
+            if (study == null || item.Kind == Item.What.Info || item.Kind == Item.What.Folder) return;
             if (item.Kind == Item.What.Study) { ActivateSelected(); return; }
             if (item.Kind == Item.What.WhatIf) { OpenWhatIf(item.Key); return; }
             if (item.Kind == Item.What.GoalOpt) { OpenGoalOptimization(item.Key); return; }

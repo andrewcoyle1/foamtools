@@ -21,10 +21,19 @@ namespace Foamtools.SolidWorksAddin
     /// ICommandGroup.IconList); a tab per document type, replaced if one is left from an
     /// earlier session (GetCommandTab, RemoveCommandTab, AddCommandTab, AddCommandTabBox,
     /// AddCommands with swCommandTabButton_TextBelow).
+    /// The tab's buttons in sections, as Flow Simulation's (the user's choice, 10 Dec 2026):
+    /// a section starts a new tab box (ICommandTab.AddSeparator(box, the button's ID): "the
+    /// tab box is split into two", the help); a category is a flyout (help: "Create Flyouts
+    /// in the CommandManager Example (C#)"; ICommandManager.CreateFlyoutGroup2(UserID, Title,
+    /// ToolTip, Hint, MainIconList, IconList, Callback, Update), IFlyoutGroup.AddCommandItem(
+    /// Name, Hint, ImageListIndex, Callback, Update), FlyoutType, CmdID; on the tab with
+    /// swCommandTabButton_SimpleFlyout). A flyout item whose update returns 0 is hidden, and
+    /// the flyout button is as enabled as its items (the help's CreateFlyoutGroup2 remarks).
     /// </summary>
     public sealed class Commands
     {
         const int GroupId = 47315;  // this add-in's command group
+        const int FlyoutIds = 47316; // its flyouts: 47316, 47317 ...
         const string Title = "foamtools";
 
         public sealed class Command
@@ -33,44 +42,126 @@ namespace Foamtools.SolidWorksAddin
             public Color Color;
         }
 
-        public static readonly Command[] Items =
+        /// <summary>A tab button that opens a list of commands.</summary>
+        public sealed class Flyout
         {
-            new Command { Name = "Study", Tip = "The foamtools pane: geometry, build, run, results and the log", Callback = "CmdPane", Glyph = "f", Color = Color.FromArgb(0, 120, 212) },
-            new Command { Name = "Clone study", Tip = "A new study of this configuration from the active one's choices (a variant to try); it becomes the active one", Callback = "CmdClone", Glyph = "+", Color = Color.FromArgb(0, 120, 212) },
-            new Command { Name = "General", Tip = "Gravity, ambient, radiation, the air inside, mesh and run", Callback = "CmdGeneral", Glyph = "G", Color = Color.FromArgb(90, 90, 90) },
-            new Command { Name = "Domain", Tip = "The computational domain, drawn in the model, and each face's condition: open, a wall (adiabatic or at a temperature) or the mounting face", Callback = "CmdDomain", Glyph = "□", Color = Color.FromArgb(70, 130, 200) },
-            new Command { Name = "Leave out", Tip = "Bodies not to model (picked in the model)", Callback = "CmdLeaveOut", Glyph = "−", Color = Color.FromArgb(150, 150, 150) },
-            new Command { Name = "Material", Tip = "A material for the picked bodies: the CAD's, the library's or your own (k along x, y, z for a board)", Callback = "CmdMaterial", Glyph = "M", Color = Color.FromArgb(120, 80, 160) },
-            new Command { Name = "Heat source", Tip = "Power generated in the picked bodies (W each)", Callback = "CmdHeatSource", Glyph = "Q", Color = Color.FromArgb(214, 72, 40) },
-            new Command { Name = "Surface source", Tip = "Power generated on the picked faces (W in all, shared by area): a heater film, a part's footprint", Callback = "CmdSurfaceSource", Glyph = "q", Color = Color.FromArgb(214, 72, 40) },
-            new Command { Name = "Outer wall", Tip = "Flow Simulation's outer wall on the picked faces: a heat transfer coefficient (W/m²/K) to an external fluid at a temperature (a cold plate, a chassis)", Callback = "CmdOuterWall", Glyph = "h", Color = Color.FromArgb(30, 150, 140) },
-            new Command { Name = "Two-resistor component", Tip = "A chip as Flow Simulation's two-resistor component: its top and bottom faces, θJC and θJB (K/W) and its power; the body becomes the junction", Callback = "CmdTwoResistor", Glyph = "Θ", Color = Color.FromArgb(214, 72, 40) },
-            new Command { Name = "Heat pipe", Tip = "A heat pipe as Flow Simulation's: the body becomes a solid of k 50000 W/(m K); its Effective Thermal Resistance (K/W) goes on its contacts with the bodies at its heat-in faces", Callback = "CmdHeatPipe", Glyph = "∥", Color = Color.FromArgb(214, 72, 40) },
-            new Command { Name = "Radiative surface", Tip = "Emissivity of the picked bodies' surfaces", Callback = "CmdEmissivity", Glyph = "ε", Color = Color.FromArgb(220, 150, 0) },
-            new Command { Name = "Contact resistance", Tip = "A thermal resistance between two touching bodies (K/W)", Callback = "CmdContact", Glyph = "R", Color = Color.FromArgb(0, 140, 120) },
-            new Command { Name = "Mesh level", Tip = "Refinement at the picked bodies' surfaces", Callback = "CmdMeshLevel", Glyph = "#", Color = Color.FromArgb(70, 110, 160) },
-            new Command { Name = "Goals", Tip = "Volume goals: the picked bodies' maximum and mean temperatures (contact, surface, global and equation goals: right click Goals in the study tree)", Callback = "CmdGoals", Glyph = "⚑", Color = Color.FromArgb(30, 90, 170) },
-            new Command { Name = "Surface goal", Tip = "A goal on the picked faces of one body: their mean and maximum temperature and the heat through them", Callback = "CmdSurfaceGoal", Glyph = "⚐", Color = Color.FromArgb(30, 90, 170) },
-            new Command { Name = "Equation goal", Tip = "A goal worked out from outputs, e.g. T_max_soc + 0.343 * 20.2", Callback = "CmdEquationGoal", Glyph = "=", Color = Color.FromArgb(30, 90, 170) },
-            new Command { Name = "Study tree", Tip = "Show the foamtools study tree in the FeatureManager", Callback = "CmdTree", Glyph = "≡", Color = Color.FromArgb(40, 140, 60) },
-            new Command { Name = "Run", Tip = "Run the active study: where, how many processes; build, push, start from scratch, load the results when it ends", Callback = "CmdRun", Glyph = "▶", Color = Color.FromArgb(30, 150, 60) },
-            new Command { Name = "Watch", Tip = "A live view of the run on the host (Flow Simulation's Solver Monitor): step, iteration and time left, the settle check, residuals and temperatures per region", Callback = "CmdWatch", Glyph = "◷", Color = Color.FromArgb(30, 150, 60) },
-            new Command { Name = "Results", Tip = "The goal table of the active study (pulled from the run host first if need be)", Callback = "CmdResults", Glyph = "°", Color = Color.FromArgb(200, 60, 60) },
-            new Command { Name = "Report", Tip = "One HTML page of the active study (Flow Simulation's Report): goals, energy balance, goal plots, cut plots, setup", Callback = "CmdReport", Glyph = "▤", Color = Color.FromArgb(200, 60, 60) },
-            new Command { Name = "What If", Tip = "A What If analysis of the active study (Flow Simulation's Parametric Study): input variables, design points, run as one queue", Callback = "CmdWhatIf", Glyph = "?", Color = Color.FromArgb(150, 70, 160) },
-            new Command { Name = "Goal Optimization", Tip = "A Goal Optimization of the active study (Flow Simulation's Parametric Study): one input variable varied in a range until a goal reaches a target (secant method)", Callback = "CmdGoalOptimization", Glyph = "◎", Color = Color.FromArgb(150, 70, 160) },
-            new Command { Name = "Compare", Tip = "The goals of this configuration's studies (and What If design points) side by side, with differences from a reference", Callback = "CmdCompare", Glyph = "Δ", Color = Color.FromArgb(200, 60, 60) },
+            public string Name, Tip, Glyph;
+            public Color Color;
+            public Command[] Items;
+        }
+
+        /// <summary>A section of the tab: commands and flyouts.</summary>
+        public sealed class Box
+        {
+            public string Name;
+            public object[] Buttons;  // Command or Flyout
+        }
+
+        static readonly Color Blue = Color.FromArgb(0, 120, 212), Heat = Color.FromArgb(214, 72, 40), Goal = Color.FromArgb(30, 90, 170),
+                              Go = Color.FromArgb(30, 150, 60), Result = Color.FromArgb(200, 60, 60), Param = Color.FromArgb(150, 70, 160);
+
+        static Command C(string name, string callback, string glyph, Color color, string tip) =>
+            new Command { Name = name, Callback = callback, Glyph = glyph, Color = color, Tip = tip };
+
+        public static readonly Box[] Tab =
+        {
+            new Box { Name = "Study", Buttons = new object[]
+            {
+                C("Study", "CmdPane", "f", Blue, "The foamtools pane: geometry, build, run, results and the log"),
+                C("Study tree", "CmdTree", "≡", Color.FromArgb(40, 140, 60), "Show the foamtools study tree in the FeatureManager"),
+                C("Clone study", "CmdClone", "+", Blue, "A new study of this configuration from the active one's choices (a variant to try); it becomes the active one"),
+            } },
+            new Box { Name = "Input data", Buttons = new object[]
+            {
+                C("General", "CmdGeneral", "G", Color.FromArgb(90, 90, 90), "Gravity, ambient, radiation, the air inside, mesh and run"),
+                C("Domain", "CmdDomain", "□", Color.FromArgb(70, 130, 200), "The computational domain, drawn in the model, and each face's condition: open, a wall (adiabatic or at a temperature) or the mounting face"),
+                new Flyout
+                {
+                    Name = "Boundary condition", Glyph = "B", Color = Color.FromArgb(30, 150, 140), Tip = "Boundary conditions: the domain's faces, outer walls",
+                    Items = new[]
+                    {
+                        C("Domain faces", "CmdDomain", "□", Color.FromArgb(70, 130, 200), "Each face of the computational domain: open, a wall (adiabatic or at a temperature), the mounting face, an inlet or a fan"),
+                        C("Outer wall", "CmdOuterWall", "h", Color.FromArgb(30, 150, 140), "Flow Simulation's outer wall on the picked faces: a heat transfer coefficient (W/m²/K) to an external fluid at a temperature (a cold plate, a chassis)"),
+                    },
+                },
+                C("Leave out", "CmdLeaveOut", "−", Color.FromArgb(150, 150, 150), "Bodies not to model (picked in the model)"),
+                C("Material", "CmdMaterial", "M", Color.FromArgb(120, 80, 160), "A material for the picked bodies: the CAD's, the library's or your own (k along x, y, z for a board)"),
+                new Flyout
+                {
+                    Name = "Heat source", Glyph = "Q", Color = Heat, Tip = "Heat sources: power in bodies or on faces",
+                    Items = new[]
+                    {
+                        C("Volume source", "CmdHeatSource", "Q", Heat, "Power generated in the picked bodies (W each)"),
+                        C("Surface source", "CmdSurfaceSource", "q", Heat, "Power generated on the picked faces (W in all, shared by area): a heater film, a part's footprint"),
+                    },
+                },
+                C("Radiative surface", "CmdEmissivity", "ε", Color.FromArgb(220, 150, 0), "Emissivity of the picked bodies' surfaces"),
+                C("Contact resistance", "CmdContact", "R", Color.FromArgb(0, 140, 120), "A thermal resistance between two touching bodies (K/W)"),
+                new Flyout
+                {
+                    Name = "Electronics", Glyph = "Θ", Color = Heat, Tip = "Electronics: two-resistor components and heat pipes",
+                    Items = new[]
+                    {
+                        C("Two-resistor component", "CmdTwoResistor", "Θ", Heat, "A chip as Flow Simulation's two-resistor component: its top and bottom faces, θJC and θJB (K/W) and its power; the body becomes the junction"),
+                        C("Heat pipe", "CmdHeatPipe", "∥", Heat, "A heat pipe as Flow Simulation's: the body becomes a solid of k 50000 W/(m K); its Effective Thermal Resistance (K/W) goes on its contacts with the bodies at its heat-in faces"),
+                    },
+                },
+                C("Mesh level", "CmdMeshLevel", "#", Color.FromArgb(70, 110, 160), "Refinement at the picked bodies' surfaces"),
+            } },
+            new Box { Name = "Goals", Buttons = new object[]
+            {
+                new Flyout
+                {
+                    Name = "Goals", Glyph = "⚑", Color = Goal, Tip = "Goals: volume, contact, surface, global and equation goals",
+                    Items = new[]
+                    {
+                        C("Volume goals", "CmdGoals", "⚑", Goal, "Volume goals: the picked bodies' maximum and mean temperatures"),
+                        C("Contact goals", "CmdContactGoals", "↔", Goal, "Contact goals: the heat and temperature at the picked bodies' contacts"),
+                        C("Surface goal", "CmdSurfaceGoal", "⚐", Goal, "A goal on the picked faces of one body: their mean and maximum temperature and the heat through them"),
+                        C("Global goals", "CmdGlobalGoals", "Σ", Goal, "Global goals: the energy balance and the heat through the domain's faces"),
+                        C("Equation goal", "CmdEquationGoal", "=", Goal, "A goal worked out from outputs, e.g. T_max_soc + 0.343 * 20.2"),
+                    },
+                },
+            } },
+            new Box { Name = "Run", Buttons = new object[]
+            {
+                C("Run", "CmdRun", "▶", Go, "Run the active study: where, how many processes; build, push, start from scratch, load the results when it ends"),
+                C("Watch", "CmdWatch", "◷", Go, "A live view of the run on the host (Flow Simulation's Solver Monitor): step, iteration and time left, the settle check, residuals and temperatures per region"),
+            } },
+            new Box { Name = "Results", Buttons = new object[]
+            {
+                C("Results", "CmdResults", "°", Result, "The goal table of the active study (pulled from the run host first if need be)"),
+                C("Report", "CmdReport", "▤", Result, "One HTML page of the active study (Flow Simulation's Report): goals, energy balance, goal plots, cut plots, setup"),
+                C("Compare", "CmdCompare", "Δ", Result, "The goals of this configuration's studies (and What If design points) side by side, with differences from a reference"),
+                new Flyout
+                {
+                    Name = "Parametric study", Glyph = "?", Color = Param, Tip = "Parametric studies: What If and Goal Optimization",
+                    Items = new[]
+                    {
+                        C("What If", "CmdWhatIf", "?", Param, "A What If analysis of the active study (Flow Simulation's Parametric Study): input variables, design points, run as one queue"),
+                        C("Goal Optimization", "CmdGoalOptimization", "◎", Param, "A Goal Optimization of the active study (Flow Simulation's Parametric Study): one input variable varied in a range until a goal reaches a target (secant method)"),
+                    },
+                },
+            } },
         };
+
+        /// <summary>Every command once (the menu and the command group): a flyout's too.</summary>
+        public static readonly Command[] Items = Tab.SelectMany(b => b.Buttons)
+            .SelectMany(x => x is Flyout f ? f.Items : new[] { (Command)x })
+            .GroupBy(x => x.Callback).Select(g => g.First()).ToArray();
+
+        public static Flyout[] Flyouts => Tab.SelectMany(b => b.Buttons).OfType<Flyout>().ToArray();
 
         readonly ICommandManager manager;
         bool created;
+        readonly System.Collections.Generic.List<int> flyouts = new System.Collections.Generic.List<int>();
 
         public Commands(ISldWorks app, int cookie, object callbacks)
         {
             app.SetAddinCallbackInfo2(0, callbacks, cookie);
             manager = app.GetCommandManager(cookie);
             string[] strips = Icons.Strips(Items.Select(i => (i.Glyph, i.Color)).ToArray(), "commands");
-            string[] main = Icons.Strips(new[] { ("f", Color.FromArgb(0, 120, 212)) }, "main");
+            string[] main = Icons.Strips(new[] { ("f", Blue) }, "main");
 
             int errors = 0;
             var group = manager.CreateCommandGroup2(GroupId, Title, "OpenFOAM thermal cases from this model",
@@ -87,8 +178,45 @@ namespace Foamtools.SolidWorksAddin
             group.Activate();
             created = true;
 
-            int[] ids = index.Select(i => group.get_CommandID(i)).ToArray();
-            int[] text = ids.Select(_ => (int)swCommandTabButtonTextDisplay_e.swCommandTabButton_TextBelow).ToArray();
+            // the flyouts (an earlier session's first: its IDs are stale)
+            var flyoutIds = new System.Collections.Generic.Dictionary<Flyout, int>();
+            Flyout[] all = Flyouts;
+            for (int k = 0; k < all.Length; k++)
+            {
+                Flyout fo = all[k];
+                int id = FlyoutIds + k;
+                if (manager.GetFlyoutGroup(id) != null) manager.RemoveFlyoutGroup(id);
+                var fg = manager.CreateFlyoutGroup2(id, fo.Name, fo.Tip, fo.Tip,
+                                                    Icons.Strips(new[] { (fo.Glyph, fo.Color) }, $"flyout{k}_main"),
+                                                    Icons.Strips(fo.Items.Select(i => (i.Glyph, i.Color)).ToArray(), $"flyout{k}"),
+                                                    "CmdFlyout", "CmdEnable");
+                if (fg == null) continue;
+                flyouts.Add(id);
+                for (int i = 0; i < fo.Items.Length; i++)
+                    fg.AddCommandItem(fo.Items[i].Name, fo.Items[i].Tip, i, fo.Items[i].Callback, "CmdEnable");
+                fg.FlyoutType = (int)swCommandFlyoutStyle_e.swCommandFlyoutStyle_Simple;
+                flyoutIds[fo] = fg.CmdID;
+            }
+
+            // the tab: every button in one box, split before each section's first
+            int below = (int)swCommandTabButtonTextDisplay_e.swCommandTabButton_TextBelow;
+            int flyout = below | (int)swCommandTabButtonFlyoutStyle_e.swCommandTabButton_SimpleFlyout;
+            var ids = new System.Collections.Generic.List<int>();
+            var text = new System.Collections.Generic.List<int>();
+            var starts = new System.Collections.Generic.List<int>();
+            foreach (Box b in Tab)
+            {
+                bool first = true;
+                foreach (object button in b.Buttons)
+                {
+                    int id;
+                    if (button is Flyout fo) { if (!flyoutIds.TryGetValue(fo, out id)) continue; text.Add(flyout); }
+                    else { id = group.get_CommandID(index[Array.FindIndex(Items, x => x.Callback == ((Command)button).Callback)]); text.Add(below); }
+                    ids.Add(id);
+                    if (first && ids.Count > 1) starts.Add(id);
+                    first = false;
+                }
+            }
             foreach (int type in new[] { (int)swDocumentTypes_e.swDocPART, (int)swDocumentTypes_e.swDocASSEMBLY })
             {
                 var tab = manager.GetCommandTab(type, Title);
@@ -96,7 +224,8 @@ namespace Foamtools.SolidWorksAddin
                 tab = manager.AddCommandTab(type, Title);
                 if (tab == null) continue;
                 var box = tab.AddCommandTabBox();
-                box.AddCommands(ids, text);
+                box.AddCommands(ids.ToArray(), text.ToArray());
+                foreach (int id in starts) box = tab.AddSeparator(box, id) ?? box;
             }
         }
 
@@ -105,6 +234,8 @@ namespace Foamtools.SolidWorksAddin
             if (!created) return;
             created = false;
             try { manager.RemoveCommandGroup2(GroupId, false); } catch (Exception) { }
+            foreach (int id in flyouts)
+                try { manager.RemoveFlyoutGroup(id); } catch (Exception) { }
         }
     }
 

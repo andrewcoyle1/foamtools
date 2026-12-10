@@ -15,7 +15,7 @@ namespace Foamtools.SolidWorksAddin
     /// </summary>
     public sealed class Item
     {
-        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor, OuterWall, GoalOpt, HeatPipe }
+        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor, OuterWall, GoalOpt, HeatPipe, Folder }
 
         public string Text;
         public string Tip;            // the node's tooltip (null: Text): what a setting is applied to,
@@ -29,7 +29,30 @@ namespace Foamtools.SolidWorksAddin
         public bool CanDelete;
         public bool Group;            // a top-level group: Insert adds to it, Delete all empties it
         public bool Equation;         // Goals: an equation goal (Key: its name)
+        public bool Folder;           // holds groups (Flow Simulation's folders: Input data, Heat sources,
+                                      // Goals ...); Kind Folder: only that, Key names it (Outline.Folders)
         public List<Item> Children = new List<Item>();
+
+        /// <summary>Who the item is, apart from counts and values in its text ("Heat sources
+        /// (28 W)" is "Heat sources"): the tree keeps what's open by it.</summary>
+        public string Id
+        {
+            get
+            {
+                string head = Text ?? "";
+                if (head.StartsWith("▶ ")) head = head.Substring(2);
+                int cut = head.IndexOf(" (", StringComparison.Ordinal);
+                return $"{Kind}|{Key}|{(cut < 0 ? head : head.Substring(0, cut))}";
+            }
+        }
+
+        /// <summary>The item and everything under it.</summary>
+        public IEnumerable<Item> All()
+        {
+            yield return this;
+            foreach (Item c in Children)
+                foreach (Item x in c.All()) yield return x;
+        }
 
         public override string ToString() => Text;
     }
@@ -37,6 +60,33 @@ namespace Foamtools.SolidWorksAddin
     public static class Outline
     {
         static string F(double x) => x.ToString("0.###", CultureInfo.InvariantCulture);
+
+        /// <summary>The folders' keys (Kind Folder).</summary>
+        public const string InputKey = "input", BoundaryKey = "boundary", HeatKey = "heat", ElectronicsKey = "electronics", ParametricKey = "parametric";
+
+        static Item NewFolder(string text, string key, bool group) =>
+            new Item { Text = text, Kind = Item.What.Folder, Key = key, Folder = true, Group = group };
+
+        /// <summary>Every item of these and under them.</summary>
+        public static IEnumerable<Item> All(IEnumerable<Item> items) => items.SelectMany(i => i.All());
+
+        /// <summary>Flow Simulation's Input Data: the study's settings, from the choices and the facts.</summary>
+        public static Item InputData(Choices c, Facts f, Results r = null)
+        {
+            var input = NewFolder("Input data", InputKey, false);
+            input.Children.AddRange(Build(c, f, r));
+            input.Todo = input.Children.Any(x => x.Todo);
+            return input;
+        }
+
+        /// <summary>The study's What If analyses and Goal Optimizations (Flow Simulation's Parametric Studies).</summary>
+        public static Item Parametric(Study s)
+        {
+            var folder = NewFolder("Parametric studies", ParametricKey, false);
+            folder.Children.Add(WhatIfs(s));
+            folder.Children.Add(GoalOptimizations(s));
+            return folder;
+        }
 
         /// <param name="r">The last results (results.json), or null: goals then show their values.</param>
         public static List<Item> Build(Choices c, Facts f, Results r = null)
@@ -49,10 +99,15 @@ namespace Foamtools.SolidWorksAddin
                 + (c.InternalAir == "fluid" ? "a fluid" : c.InternalAir == "solid" ? "conducting" : "left out")
                 + (c.DomainMin != null ? ", domain chosen" : "");
             items.Add(new Item { Text = "General settings", Tip = general, Kind = Item.What.General });
-            items.AddRange(Domain(c));
+            items.Add(DomainBox(c));
+            // Flow Simulation's Boundary Conditions: the domain's faces, outer walls on the model's
+            var boundary = NewFolder("Boundary conditions", BoundaryKey, true);
+            boundary.Children.Add(DomainFaces(c));
+            items.Add(boundary);
 
             if (!f.HasExport)
             {
+                boundary.Todo = boundary.Children.Any(x => x.Todo);
                 items.Add(new Item { Text = "No geometry yet: 1 Geometry exports the bodies", Kind = Item.What.Info });
                 return items;
             }
@@ -60,10 +115,9 @@ namespace Foamtools.SolidWorksAddin
             var left = new Item { Text = $"Bodies left out ({c.Exclude.Count})", Kind = Item.What.LeaveOut, Bodies = c.Exclude.ToList(), Group = true };
             foreach (string b in c.Exclude)
                 left.Children.Add(new Item { Text = b, Kind = Item.What.LeaveOut, Bodies = { b }, CanDelete = true });
-            items.Add(left);
 
             // materials: grouped by what each modelled body ends with
-            var mats = new Item { Text = "Materials", Kind = Item.What.Material, Group = true };
+            var mats = new Item { Text = "Solid materials", Kind = Item.What.Material, Group = true };
             foreach (var g in modelled.GroupBy(b => c.Bodies.TryGetValue(b, out BodyChoice bc) && bc.Material != null ? bc.Material : null)
                                       .OrderBy(g => g.Key == null ? 1 : 0).ThenBy(g => g.Key, StringComparer.Ordinal))
             {
@@ -91,17 +145,21 @@ namespace Foamtools.SolidWorksAddin
                 }
             }
             mats.Todo = mats.Children.Any(x => x.Todo);
-            items.Add(mats);
 
             var heat = modelled.Where(b => c.Bodies.TryGetValue(b, out BodyChoice bc) && bc.PowerW > 0).ToList();
             double total = heat.Sum(b => c.Bodies[b].PowerW ?? 0);
-            var sources = new Item { Text = $"Heat sources ({F(total)} W)", Kind = Item.What.HeatSource, Todo = heat.Count == 0 && c.Sources.Count == 0, Group = true };
+            double surfaceTotal = c.Sources.Sum(x => x.PowerW);
+            // Flow Simulation's Heat Sources: volume and surface sources (two-resistor
+            // components are under Electronics; with only those the model isn't unheated)
+            var heatFolder = NewFolder($"Heat sources ({F(total + surfaceTotal)} W)", HeatKey, true);
+            heatFolder.Todo = heat.Count == 0 && c.Sources.Count == 0 && c.Components.Count == 0;
+            var sources = new Item { Text = $"Volume sources ({F(total)} W)", Kind = Item.What.HeatSource, Group = true };
             foreach (string b in heat)
                 sources.Children.Add(new Item { Text = $"{b}: {F(c.Bodies[b].PowerW ?? 0)} W", Kind = Item.What.HeatSource, Bodies = { b }, CanDelete = true });
-            items.Add(sources);
+            heatFolder.Children.Add(sources);
 
             // surface heat sources (Flow Simulation's): W on faces, shared by area
-            var surface = new Item { Text = $"Surface sources ({F(c.Sources.Sum(x => x.PowerW))} W)", Kind = Item.What.SurfaceSource, Group = true };
+            var surface = new Item { Text = $"Surface sources ({F(surfaceTotal)} W)", Kind = Item.What.SurfaceSource, Group = true };
             foreach (SourceChoice s in c.Sources)
             {
                 var gone = s.Faces.Select(x => x.Body).Distinct().Where(b => !modelled.Contains(b)).ToList();
@@ -115,7 +173,8 @@ namespace Foamtools.SolidWorksAddin
                     Kind = Item.What.SurfaceSource, Key = s.Name, Faces = s.Faces.ToList(), CanDelete = true, Todo = gone.Count > 0,
                 });
             }
-            items.Add(surface);
+            heatFolder.Children.Add(surface);
+            heatFolder.Todo |= heatFolder.Children.Any(x => x.Todo);
 
             // two-resistor components (Flow Simulation's): the body is the junction
             var comps = new Item { Text = $"Two-resistor components ({F(c.Components.Sum(x => x.PowerW))} W)", Kind = Item.What.TwoResistor, Group = true };
@@ -130,7 +189,6 @@ namespace Foamtools.SolidWorksAddin
                     Kind = Item.What.TwoResistor, Key = k.Name, Faces = k.Top.Concat(k.Bottom).ToList(), CanDelete = true, Todo = gone,
                 });
             }
-            items.Add(comps);
 
             // heat pipes (Flow Simulation's): a body of k 50000, an Effective Thermal
             // Resistance at its heat-in contacts
@@ -146,7 +204,11 @@ namespace Foamtools.SolidWorksAddin
                     Kind = Item.What.HeatPipe, Key = h.Name, Bodies = new List<string> { h.Body }, CanDelete = true, Todo = gone.Count > 0,
                 });
             }
-            items.Add(pipes);
+            // Flow Simulation's Electronics module: components and heat pipes
+            var electronics = NewFolder("Electronics", ElectronicsKey, true);
+            electronics.Children.Add(comps);
+            electronics.Children.Add(pipes);
+            electronics.Todo = electronics.Children.Any(x => x.Todo);
 
             // outer walls (Flow Simulation's, with a heat transfer coefficient): faces
             // cooled from outside the model
@@ -165,7 +227,13 @@ namespace Foamtools.SolidWorksAddin
                     Kind = Item.What.OuterWall, Key = w.Name, Faces = w.Faces.ToList(), CanDelete = true, Todo = gone.Count > 0,
                 });
             }
-            items.Add(outer);
+            boundary.Children.Add(outer);
+            boundary.Todo = boundary.Children.Any(x => x.Todo);
+            // Flow Simulation's order: bodies left out, materials, heat sources, radiation,
+            // contacts, electronics, mesh, goals
+            items.Add(left);
+            items.Add(mats);
+            items.Add(heatFolder);
 
             if (c.Radiation)
             {
@@ -233,6 +301,7 @@ namespace Foamtools.SolidWorksAddin
                 contacts.Children.Add(p);
             }
             items.Add(contacts);
+            items.Add(electronics);
 
             string cell = c.BackgroundCellSizeM is double bg ? $"{F(bg * 1000)} mm" : f.BackgroundM > 0 ? $"{F(f.BackgroundM * 1000)} mm, automatic" : "automatic";
             var mesh = new Item { Text = $"Mesh (background {cell}, limit {F(c.MaxCells / 1e6)} M cells)", Kind = Item.What.MeshLevel, Group = true };
@@ -250,8 +319,7 @@ namespace Foamtools.SolidWorksAddin
                 });
             }
             items.Add(mesh);
-            items.Add(SurfaceGoals(c, modelled));
-            items.Add(Goals(c, r));
+            items.Add(Goals(c, r, SurfaceGoals(c, modelled)));
             return items;
         }
 
@@ -351,12 +419,17 @@ namespace Foamtools.SolidWorksAddin
 
         /// <summary>The goals: with their values once there are results, else as named.</summary>
         /// <param name="r">Results with the equation goals worked out (Results.Load(path, choices)).</param>
-        static Item Goals(Choices c, Results r)
+        /// <param name="surface">The surface goals' group: the folder's first child.</param>
+        static Item Goals(Choices c, Results r, Item surface)
         {
             var all = c.AllGoals;
             var equations = new HashSet<string>(c.EquationGoals.Select(e => e.Name));
             string state = r == null ? "no results yet" : r.Finished == false ? "run NOT FINISHED" : r.Closed ? "balance OK" : "balance NOT CLOSED";
-            var goals = new Item { Text = $"Goals ({all.Count}; {state})", Kind = Item.What.Goals, Todo = r != null && (r.Finished == false || !r.Closed), Group = true };
+            var goals = new Item
+            {
+                Text = $"Goals ({all.Count}; {state})", Kind = Item.What.Goals, Group = true, Folder = true,
+                Todo = r != null && (r.Finished == false || !r.Closed) || surface.Todo, Children = { surface },
+            };
             if (r == null)
             {
                 foreach (EquationGoal e in c.EquationGoals)
@@ -410,6 +483,8 @@ namespace Foamtools.SolidWorksAddin
         public static int DeleteAll(Item group, Choices c)
         {
             if (!group.Group) return 0;
+            // a folder (Heat sources, Boundary conditions, Electronics): each of its groups
+            if (group.Kind == Item.What.Folder) return group.Children.Where(x => x.Group).Sum(x => DeleteAll(x, c));
             if (group.Kind == Item.What.LeaveOut)
             {
                 int n = c.Exclude.Count;
@@ -418,9 +493,11 @@ namespace Foamtools.SolidWorksAddin
             }
             if (group.Kind == Item.What.Goals)
             {
-                int n = c.Goals.Count + c.EquationGoals.Count;
+                // the surface goals inside too (they're in the config: the caller renders)
+                int n = c.Goals.Count + c.EquationGoals.Count + c.SurfaceGoals.Count;
                 c.Goals.Clear();
                 c.EquationGoals.Clear();
+                c.SurfaceGoals.Clear();
                 return n;
             }
             int done = 0;
@@ -429,19 +506,23 @@ namespace Foamtools.SolidWorksAddin
             return done;
         }
 
-        /// <summary>The computational domain (automatic or chosen; Delete: back to automatic)
-        /// and its six faces' conditions (Delete: open again).</summary>
-        static IEnumerable<Item> Domain(Choices c)
+        /// <summary>The computational domain (automatic or chosen; Delete: back to automatic).</summary>
+        static Item DomainBox(Choices c)
         {
             string MM(double[] v) => string.Join(", ", v.Select(x => F(x * 1000)));
-            yield return new Item
+            return new Item
             {
                 Text = "Computational domain",
                 Tip = c.DomainMin == null ? "Automatic: one model length around the bodies, two above"
                     : $"From ({MM(c.DomainMin)}) to ({MM(c.DomainMax)}) mm",
                 Kind = Item.What.Domain, CanDelete = c.DomainMin != null,
             };
-            var group = new Item { Text = "Boundary conditions", Kind = Item.What.Domain, Group = true };
+        }
+
+        /// <summary>The domain's six faces' conditions (Delete: open again).</summary>
+        static Item DomainFaces(Choices c)
+        {
+            var group = new Item { Text = "Domain faces", Kind = Item.What.Domain, Group = true };
             foreach (string f in Choices.Faces)
             {
                 string cond = c.ConditionOf(f);
@@ -465,7 +546,7 @@ namespace Foamtools.SolidWorksAddin
                 });
             }
             group.Todo = group.Children.Any(x => x.Todo);
-            yield return group;
+            return group;
         }
 
         /// <summary>Takes an item's setting out of the choices (the tree's Delete).</summary>

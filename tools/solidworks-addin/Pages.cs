@@ -431,7 +431,7 @@ namespace Foamtools.SolidWorksAddin
 
         public static string TitleOf(Kind k) =>
             k == Kind.LeaveOut ? "Bodies left out" : k == Kind.Material ? "Material" :
-            k == Kind.HeatSource ? "Heat source" : k == Kind.Emissivity ? "Radiative surface" : "Mesh level";
+            k == Kind.HeatSource ? "Volume source" : k == Kind.Emissivity ? "Radiative surface" : "Mesh level";
 
         readonly Kind kind;
         readonly List<string> original;

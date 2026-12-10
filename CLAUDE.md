@@ -14,7 +14,8 @@ that live **outside** this repo. Read this file fully before changing anything.
 | Shell | Windows PowerShell 5.1 | zsh login shell; OpenFOAM needs **bash** |
 
 - Reach the Mac at `andrewcoyle@192.168.100.1` (direct Ethernet cable, PC side is
-  adapter "Ethernet 2"). Fallback over Wi-Fi: `andrewcoyle@Andrews-Mac-mini.local`.
+  adapter "Ethernet 2"). Fallback over the home network: `andrewcoyle@192.168.68.131` (the Mac's
+  Wi-Fi; by address since 10 Dec 2026: ssh on Windows can't resolve `.local` names).
 - SSH is **key-only**. Never write code or docs that prompt for or store a password.
 - OpenFOAM lives on a disk image mounted at `/Volumes/OpenFOAM-v2512`. It is not
   mounted after a reboot; `foam-remote.sh` mounts it. Never assume it is mounted.
@@ -225,6 +226,21 @@ Verification reference values are generated, never typed: in
 
 ### Status
 
+- **Add-in 0.22.0, the tree and tab laid out as Flow Simulation's (branch `wip-2026-12-10`;
+  the user's request 10 Dec 2026: "the hierarchy of the UI is all over the place"):** study
+  tree = Studies, Input data (General settings, Computational domain, Boundary conditions
+  {Domain faces, Outer walls}, Bodies left out, Solid materials, Heat sources {Volume
+  sources, Surface sources}, Radiative surfaces, Contact resistances, Electronics
+  {Two-resistor components, Heat pipes}, Mesh, Goals {Surface goals, the goals}),
+  Parametric studies (What If, Goal Optimizations). Folders (`Item.What.Folder`, keyed by
+  `Outline.*Key`) offer an Insert per group in them and Delete all over them; what's open
+  is kept by item id, not text (a power change collapsed groups). The tab: five sections
+  (`ICommandTab.AddSeparator`) and five flyouts (`CreateFlyoutGroup2`, read from interop
+  34.4.1.1011 and the installed help's "Create Flyouts in the CommandManager" example):
+  Boundary condition, Heat source, Electronics, Goals, Parametric study. The body heat
+  source page is now "Volume source". No choices or config change. Checker 363 PASS; pytest
+  812 passed.
+  Not yet tried in SOLIDWORKS: the flyouts and sections (untried API here).
 - **Add-in 0.21.0, Watch window (branch `wip-2026-12-10`; the user's request 10 Dec 2026):**
   Flow Simulation's Solver Monitor: `Watch.cs`, every 5 s `foamtools watch <target> --once`
   (new helper action `frame`: '@state/@case/@iteration/@settle/@queue' lines, a blank line,
