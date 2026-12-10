@@ -302,6 +302,7 @@ namespace Foamtools.SolidWorksAddin
                 case EditPage.SurfaceGoal: Open(() => new SurfaceGoalPage(this, d, study, group ? null : item.Key, pickFaces)); break;
                 case EditPage.TwoResistor: Open(() => new ComponentPage(this, d, study, group ? null : item.Key, pickFaces)); break;
                 case EditPage.OuterWall: Open(() => new OuterWallPage(this, d, study, group ? null : item.Key, pickFaces)); break;
+                case EditPage.HeatPipe: Open(() => new HeatPipePage(this, d, study, group ? null : item.Key, pick)); break;
                 case EditPage.Emissivity: Open(() => new BodiesPage(this, d, study, BodiesPage.Kind.Emissivity, bodies, null, pick, faces, pickFaces)); break;
                 case EditPage.MeshLevel: Open(() => new BodiesPage(this, d, study, BodiesPage.Kind.MeshLevel, bodies, null, pick)); break;
                 case EditPage.Contact: Open(() => new ContactPage(this, d, study, item.Bodies[0], item.Bodies[1])); break;
@@ -310,7 +311,7 @@ namespace Foamtools.SolidWorksAddin
         }
 
         /// <summary>What a double click (or Edit) on a tree item opens.</summary>
-        public enum EditPage { None, General, Domain, EquationGoal, Results, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, MeshLevel, Contact, NewContact, SurfaceGoal, TwoResistor, OuterWall }
+        public enum EditPage { None, General, Domain, EquationGoal, Results, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, MeshLevel, Contact, NewContact, SurfaceGoal, TwoResistor, OuterWall, HeatPipe }
 
         /// <summary>The page <see cref="Edit"/> opens for an item: an equation goal its own
         /// page (to edit it), other goals the goal table, a contact pair its contact page.</summary>
@@ -329,6 +330,7 @@ namespace Foamtools.SolidWorksAddin
                 case Item.What.SurfaceGoal: return EditPage.SurfaceGoal;
                 case Item.What.TwoResistor: return EditPage.TwoResistor;
                 case Item.What.OuterWall: return EditPage.OuterWall;
+                case Item.What.HeatPipe: return EditPage.HeatPipe;
                 case Item.What.Emissivity: return EditPage.Emissivity;
                 case Item.What.MeshLevel: return EditPage.MeshLevel;
                 case Item.What.Contact: return !group && item.Bodies.Count == 2 ? EditPage.Contact : EditPage.NewContact;
@@ -405,6 +407,7 @@ namespace Foamtools.SolidWorksAddin
         public void CmdSurfaceSource() => OnActive((d, s) => Open(() => new SourcePage(this, d, s, null, PickedFaces(d))));
         public void CmdSurfaceGoal() => OnActive((d, s) => Open(() => new SurfaceGoalPage(this, d, s, null, PickedFaces(d))));
         public void CmdOuterWall() => OnActive((d, s) => Open(() => new OuterWallPage(this, d, s, null, PickedFaces(d))));
+        public void CmdHeatPipe() => OnActive((d, s) => Open(() => new HeatPipePage(this, d, s, null, Picked(d, s))));
         public void CmdTwoResistor() => OnActive((d, s) => Open(() => new ComponentPage(this, d, s, null, PickedFaces(d))));
         public void CmdEmissivity() =>
             OnActive((d, s) => Open(() => new BodiesPage(this, d, s, BodiesPage.Kind.Emissivity, null, null, Picked(d, s), null, PickedFaces(d))));

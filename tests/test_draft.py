@@ -1065,3 +1065,61 @@ def test_choices_plate_on_a_wall_is_rejected():
         Choices.model_validate(
             {**FULL, "boundaries": {"x+": {"type": "wall", "perforated_loss_coefficient": 2}}}
         )
+
+
+def test_choices_heat_pipe_renders_its_material_and_resistance(tmp_path):
+    """Flow Simulation's Heat Pipe (help t/5x.html): the body at k 50000, its Effective
+    Thermal Resistance (K/W) over its heat-in contacts (here the floor: 2 x 80 mm)."""
+    chosen = {
+        **FULL,
+        "heat_pipes": {
+            "hp1": {"body": "wall_xm", "heat_in": ["floor"], "R_K_per_W": 2, "note": "sintered"}
+        },
+    }
+    config, output = import_with(tmp_path, chosen)
+    assert "0 TODO" in output, output
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert raw["materials"]["heat_pipe_hp1"]["k_W_per_mK"] == 50000
+    assert raw["regions"]["wall_xm"]["material"] == "heat_pipe_hp1"
+    pipe = [i for i in raw["interfaces"] if sorted(i["between"]) == ["floor", "wall_xm"]]
+    assert len(pipe) == 1
+    assert pipe[0]["contact"]["R_m2K_per_W"] == pytest.approx(2 * 160 * MM**2)
+    assert len(raw["interfaces"]) == 2  # and the chip's TIM
+    assert "Effective Thermal Resistance 2 K/W x 160 mm2" in config.read_text(encoding="utf-8")
+
+
+def test_choices_heat_pipe_with_no_resistance_is_a_material_only(tmp_path):
+    chosen = {**FULL, "heat_pipes": {"hp": {"body": "wall_xm", "heat_in": ["floor"],
+                                            "k_W_per_mK": 20000}}}  # fmt: skip
+    config, output = import_with(tmp_path, chosen)
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert raw["materials"]["heat_pipe_hp"]["k_W_per_mK"] == 20000
+    assert len(raw["interfaces"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"heat_pipes": {"hp": {"body": "wall_xm", "heat_in": ["chip"], "R_K_per_W": 1}}},
+         "don't touch"),
+        ({"heat_pipes": {"hp": {"body": "chip", "heat_in": ["chip"]}}}, "the heat pipe itself"),
+        ({"heat_pipes": {"hp": {"body": "chip", "heat_in": ["floor"]}}}, "material"),
+        ({"heat_pipes": {"hp": {"body": "wall_xm", "heat_in": ["floor"]}},
+          "contacts": [{"between": ["floor", "wall_xm"], "R_K_per_W": 1}]},
+         "Effective Thermal Resistance"),
+        ({"heat_pipes": {"a": {"body": "wall_xm", "heat_in": ["floor"]},
+                         "b": {"body": "wall_xm", "heat_in": ["roof"]}}}, "already the heat pipe"),
+        ({"heat_pipes": {"hp": {"body": "wall_xm", "heat_in": []}}}, "at least 1"),
+    ],
+)  # fmt: skip
+def test_choices_heat_pipe_mistakes(tmp_path, change, message):
+    from foamtools.geometry.choices import Choices
+
+    chosen = {**FULL, **change}
+    try:
+        Choices.model_validate(chosen)
+    except ValueError as e:
+        assert message in str(e)
+        return
+    _, output = import_with(tmp_path, chosen, code=1)
+    assert message in output

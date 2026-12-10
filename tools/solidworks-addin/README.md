@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.18.0)
+# foamtools add-in for SOLIDWORKS (0.19.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -52,6 +52,7 @@ deleted one goes to the Recycle Bin.
 | Heat source | power per body (W); ticks make the bodies' maximum and mean temperatures goals |
 | Surface source | power on faces (Flow Simulation's surface source): a name, the faces picked (faces only) and the W in all, shared among them by area at the import. The case puts it into the solid's cells beside the faces (cht-steady 0.17.0). In the tree under Surface sources, named with its W; the faces in the tooltip, highlighted on a click |
 | Outer wall | Flow Simulation's Outer Wall with a Heat Transfer Coefficient and the External Fluid Temperature (0.12.0; its help "Specify Wall Parameters", `UG_HTML/main/t/3z.html`, and "Create a Wall Condition", `a3.html`): the faces picked (faces only) lose Q = h (T_f − T_w) A to a fluid outside the model (a cold plate, a liquid loop, a chassis) and touch nothing in it: what they touch sees an adiabatic face (cht-steady 0.22.0). A name, h (W/m²/K), T_f (°C). Their heat is the output `Q_<region>_<group>` (the group ends in the name in lower case), counted in the energy balance. In the tree under Outer walls. A domain face can be an outer wall too (the Domain page; not with radiation yet) |
+| Heat pipe | a heat pipe as Flow Simulation's (0.19.0; its help "Heat Pipes", `t/5x.html`, and "Create a Heat Pipe", `t/9c.html`): the Component to Apply Heat Pipe (one body), the Effective Thermal Resistance in K/W "applied to the Heat in Faces only", the conductivity (50000 W/(m K), Flow Simulation's) and a name. Flow Simulation picks the heat-in faces; here the bodies touching the pipe at them are picked, since the resistance goes on those contacts (R'' = R x their contact area in all, shown on the page). Its other contacts (the heat-out faces) are perfect, as in Flow Simulation. A body with a chosen material, a two-resistor component, or a contact resistance on a heat-in pair is refused. In the tree under Heat pipes |
 | Two-resistor component | a chip as Flow Simulation's two-resistor component (0.11.0; its Tutorial "Specifying Two-Resistor Components", `T_HTML/main/t/7o.html`, and Technical Reference "Two-resistor Components", `TR_HTML/main/t/1x.html`): the package's top face(s) (θJC, junction to case), its bottom face(s) on the board (θJB, junction to board), both K/W from its data sheet, the heat generation rate (W) and a name. Flow Simulation asks for the top face only and takes the opposite one; here both are picked (faces only, of one body). The body becomes the junction, a high-conductivity body (k 1000 W/(m K)) whose other faces are adiabatic (cht-steady 0.21.0). Its junction temperature is the volume goal `T_max_<region>`. A body with a contact resistance is refused (θ takes its place). In the tree under Two-resistor components |
 | Radiative surface | On bodies (all their faces) or single faces, picked in the graphics area. Flow Simulation's list: Blackbody wall (ε 1), Whitebody wall (ε 0), your named surfaces, the default, or a value of your own (saved under a name if given) |
 | Contact resistance | two touching bodies, R in K/W across the contact (the page shows the area found) or m²K/W |
@@ -346,6 +347,8 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 28 (0.19.0): heat pipes: a body touching another made a heat pipe (its chosen material and that contact's resistance taken out first), 0.25 K/W: the choices read back (k 50000 left as the default), one taking heat from itself dropped, the config's material `heat_pipe_hp1` at k 50000 on the body's region and R'' = 0.25 K/W x the contact area, `foamtools check`, the tree's Heat pipes group (its double click opens the Heat pipe page) and Delete.
 
 Section 27 (0.18.0): Goal Optimization: the secant method on made-up goals (a straight line solved at its first secant value; 30 + 50/(1 + x) to ±0.001 in 10 calculations, all inside the range; a steep curve in 5; Initial Values used instead of calculating the ends; no solution in the range; the maximum number of calculations; a calculation without a result; waiting for results), the file saved, loaded and saved the same, step 1 built as a sweep by `foamtools study sweep`, its results read (K shown in °C) and the next value, the window drawn with the calculations, the tree's group, Delete.
 

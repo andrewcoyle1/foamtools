@@ -241,6 +241,7 @@ namespace Foamtools.SolidWorksAddin
             : kind == Item.What.Contact ? "contact resistance" : kind == Item.What.MeshLevel ? "mesh level"
             : kind == Item.What.Domain ? "boundary condition" : kind == Item.What.SurfaceGoal ? "surface goal"
             : kind == Item.What.TwoResistor ? "two-resistor component" : kind == Item.What.OuterWall ? "outer wall"
+            : kind == Item.What.HeatPipe ? "heat pipe"
             : kind == Item.What.WhatIf ? "What If analysis" : kind == Item.What.GoalOpt ? "Goal Optimization" : "item";
 
         void InsertGoal(GoalKind kind)

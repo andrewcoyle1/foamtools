@@ -720,6 +720,17 @@ def render(
             "cp_J_per_kgK: 1000 }  # two-resistor components' junction: a high-conductivity "
             "plate (Flow Simulation)"
         )
+    pipes = {hp.body: (hname, hp) for hname, hp in c.heat_pipes.items() if hp.body in here_names}
+    for hname, hp in c.heat_pipes.items():
+        if hp.body not in here_names:
+            warnings.append(f"choices: heat_pipes.{hname}: no body {hp.body} imported; ignored")
+    for hname, hp in c.heat_pipes.items():
+        if hp.body in pipes:
+            out.append(
+                f"  heat_pipe_{hname.lower()}: {{ phase: solid, k_W_per_mK: {_num(hp.k_W_per_mK)}, "
+                "rho_kg_per_m3: 1000, cp_J_per_kgK: 1000 }  # heat pipe "
+                f"{hname}: a solid of high conductivity (Flow Simulation's)"
+            )
     if kept and c.internal_air == "solid":
         air = library["air"]
         k_air = air["mu_Pa_s"] * air["cp_J_per_kgK"] / air["Pr"]
@@ -836,6 +847,8 @@ def render(
             mat = mat_key.get((m["name"], m.get("database", ""))) if m else None
         if b.name in components:
             mat = JUNCTION
+        if b.name in pipes:
+            mat = f"heat_pipe_{pipes[b.name][0].lower()}"
         if mat is None:
             todo += 1
         cells = background / 2**level
@@ -933,6 +946,29 @@ def render(
             r2 = cc.R_m2K_per_W
             why = f"{1e6 * hit.area_m2:.4g} mm2"
         resist.append((hit, r2, why + (f"; {cc.note}" if cc.note else "")))
+    # heat pipes: the Effective Thermal Resistance over all their heat-in contacts
+    for b_name, (hname, hp) in pipes.items():
+        hits = []
+        for other in hp.heat_in:
+            if other not in here:
+                warnings.append(f"choices: heat_pipes.{hname}.heat_in: no body {other}; ignored")
+                continue
+            hit = found.get(frozenset((b_name, other)))
+            if hit is None:
+                raise RecipeError(f"choices: heat_pipes.{hname}: {hp.body} and {other} don't "
+                                  "touch (no flat contact found between them)")  # fmt: skip
+            if any(x is hit for x, _, _ in resist):
+                raise RecipeError(f"choices: heat_pipes.{hname}: {hp.body}-{other} already "
+                                  "has a contact resistance")  # fmt: skip
+            hits.append(hit)
+        area = sum(h.area_m2 for h in hits)
+        if not hits or hp.R_K_per_W == 0:
+            continue
+        r2 = hp.R_K_per_W * area
+        why = (f"heat pipe {hname}: Effective Thermal Resistance {_num(hp.R_K_per_W)} K/W x "
+               f"{1e6 * area:.4g} mm2 of heat-in contact")  # fmt: skip
+        for h in hits:
+            resist.append((h, r2, why))
     rest = [x for x in facts.contacts if not any(x is y for y, _, _ in resist)]
     if resist:
         out += ["", "interfaces:   # resistances chosen (K/W x the contact area found)"]

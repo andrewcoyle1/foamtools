@@ -15,7 +15,7 @@ namespace Foamtools.SolidWorksAddin
     /// </summary>
     public sealed class Item
     {
-        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor, OuterWall, GoalOpt }
+        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor, OuterWall, GoalOpt, HeatPipe }
 
         public string Text;
         public string Tip;            // the node's tooltip (null: Text): what a setting is applied to,
@@ -131,6 +131,22 @@ namespace Foamtools.SolidWorksAddin
                 });
             }
             items.Add(comps);
+
+            // heat pipes (Flow Simulation's): a body of k 50000, an Effective Thermal
+            // Resistance at its heat-in contacts
+            var pipes = new Item { Text = $"Heat pipes ({c.HeatPipes.Count})", Kind = Item.What.HeatPipe, Group = true };
+            foreach (HeatPipeChoice h in c.HeatPipes)
+            {
+                var gone = new[] { h.Body }.Concat(h.HeatIn).Where(b => !modelled.Contains(b)).ToList();
+                pipes.Children.Add(new Item
+                {
+                    Text = h.Text + (gone.Count > 0 ? $" ({string.Join(", ", gone)} LEFT OUT)" : ""),
+                    Tip = $"{h.Text}: {h.Body} a solid of k {F(h.KWPerMK)} W/m/K; its Effective Thermal Resistance on its contacts with "
+                          + string.Join(", ", h.HeatIn) + (h.Note.Length > 0 ? $". {h.Note}" : ""),
+                    Kind = Item.What.HeatPipe, Key = h.Name, Bodies = new List<string> { h.Body }, CanDelete = true, Todo = gone.Count > 0,
+                });
+            }
+            items.Add(pipes);
 
             // outer walls (Flow Simulation's, with a heat transfer coefficient): faces
             // cooled from outside the model
@@ -465,6 +481,7 @@ namespace Foamtools.SolidWorksAddin
                 case Item.What.SurfaceGoal: if (c.SurfaceGoals.RemoveAll(fg => fg.Name == item.Key) == 0) return false; break;
                 case Item.What.TwoResistor: if (c.Components.RemoveAll(k => k.Name == item.Key) == 0) return false; break;
                 case Item.What.OuterWall: if (c.OuterWalls.RemoveAll(w => w.Name == item.Key) == 0) return false; break;
+                case Item.What.HeatPipe: if (c.HeatPipes.RemoveAll(h => h.Name == item.Key) == 0) return false; break;
                 case Item.What.Emissivity:
                     foreach (string b in item.Bodies) c.SetSurface(b, null, null);
                     foreach (FaceChoice f in item.Faces) c.SetFaceSurface(f, null, null);

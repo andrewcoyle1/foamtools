@@ -303,6 +303,7 @@ static class Program
         CheckInlets(exe, study, facts, given != null);
         CheckFans(exe, study, facts, given != null);
         CheckPlates(exe, study, facts, given != null);
+        CheckHeatPipes(exe, study, facts, given != null);
         CheckGoalOptimization(exe, study, facts);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
@@ -1724,6 +1725,62 @@ static class Program
         Expect(!File.Exists(g.FilePath(study)) && !File.Exists(w.SweepFile(study)) && GoalOptimization.All(study).Count == 0,
                "Delete: its file and its steps' sweep files to the Recycle Bin");
         if (Directory.Exists(w.SweepDir(study))) Directory.Delete(w.SweepDir(study), true);
+    }
+
+    // 28. Heat pipes (Flow Simulation's: help t/5x.html, t/9c.html): a body touching two
+    // others made a heat pipe, its Effective Thermal Resistance on one of the contacts: the
+    // choices read back, the config's material at k 50000 and R'' = R x the contact area,
+    // `foamtools check`, the tree's group and its Delete.
+    static void CheckHeatPipes(string exe, Study study, Facts facts, bool full)
+    {
+        string choicesBefore = File.ReadAllText(study.ChoicesPath);
+        try
+        {
+            var c = Choices.Load(study.ChoicesPath);
+            // a contact of two bodies that aren't two-resistor components, preferring one
+            // without a contact resistance; the pipe's chosen material and that resistance
+            // are taken out first (a heat pipe's material and heat-in resistance are its own)
+            var comps = new HashSet<string>(c.Components.Select(x => x.Body));
+            bool Resisted(Facts.Contact x) => c.Contacts.Any(r => (r.A == x.A && r.B == x.B) || (r.A == x.B && r.B == x.A));
+            var hit = facts.Contacts.Where(x => !comps.Contains(x.A) && !comps.Contains(x.B)).OrderBy(x => Resisted(x) ? 1 : 0).First();
+            c.Contacts.RemoveAll(x => (x.A == hit.A && x.B == hit.B) || (x.A == hit.B && x.B == hit.A));
+            string pipe = hit.A, from = hit.B;
+            if (c.Bodies.TryGetValue(pipe, out BodyChoice chosen)) chosen.Material = null;
+            c.HeatPipes.Add(new HeatPipeChoice { Name = "hp1", Body = pipe, HeatIn = { from }, RKPerW = 0.25, Note = "sintered wick" });
+            c.Save(study.ChoicesPath);
+            var back = Choices.Load(study.ChoicesPath);
+            string json = File.ReadAllText(study.ChoicesPath);
+            Expect(back.ToJson() == c.ToJson() && back.HeatPipes.Count == 1 && back.HeatPipes[0].HeatIn.SequenceEqual(new[] { from })
+                   && back.HeatPipes[0].KWPerMK == 50000 && json.Contains("\"heat_pipes\"") && !json.Contains("\"k_W_per_mK\": 50000"),
+                   $"choices: the heat pipe {pipe} (heat in from {from}, 0.25 K/W) read back as written, k 50000 left as the default");
+            string bad = Path.Combine(Path.GetTempPath(), "foamtools-check-heatpipe.choices.json");
+            File.WriteAllText(bad, json.Replace("\"heat_in\": [", "\"heat_in\": [\"" + pipe + "\", "));
+            Expect(Choices.Load(bad).HeatPipes.Count == 0, "choices: a heat pipe taking heat from itself is dropped");
+
+            int code = RunSync(exe, study.Apply(), study.Folder);
+            string yaml = File.ReadAllText(study.Config);
+            string region = c.Bodies.TryGetValue(pipe, out BodyChoice bp) && bp.Region != null ? bp.Region : pipe;
+            double r2 = 0.25 * hit.AreaM2;
+            var rm = System.Text.RegularExpressions.Regex.Match(yaml, @"heat pipe hp1: Effective Thermal Resistance 0\.25 K/W x [^\n]*\n\s*contact: \{ R_m2K_per_W: ([0-9.eE+-]+) \}");
+            bool mat = yaml.Contains("  heat_pipe_hp1: { phase: solid, k_W_per_mK: 50000,");
+            bool reg = yaml.Contains($"\n  {region}:") && yaml.Contains("    material: heat_pipe_hp1\n");
+            bool res = rm.Success && Math.Abs(Num(rm.Groups[1].Value) - r2) <= 1e-5 * r2;
+            Expect(code == 0 && mat && reg && res, $"config: {region} a solid of k 50000, R'' = 0.25 K/W x {hit.AreaM2 * 1e6:0.###} mm2 = {r2:G4} m2K/W "
+                   + $"(material {mat}, region {reg}, resistance {res})");
+            if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with a heat pipe");
+
+            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.HeatPipe && i.Group);
+            var item = group.Children.Single();
+            Expect(group.Text == "Heat pipes (1)" && item.Text.StartsWith($"hp1: {pipe}, heat in from {from}, 0.25 K/W") && item.CanDelete
+                   && item.Bodies.SequenceEqual(new[] { pipe }) && Addin.PageOf(item) == Addin.EditPage.HeatPipe,
+                   "tree: " + item.Text + " (double click: the Heat pipe page)");
+            Expect(Outline.Delete(item, back) && back.HeatPipes.Count == 0, "tree: Delete takes the heat pipe out");
+        }
+        finally
+        {
+            File.WriteAllText(study.ChoicesPath, choicesBefore);
+            RunSync(exe, study.Apply(), study.Folder);
+        }
     }
 
     static void CheckPlates(string exe, Study study, Facts facts, bool full)

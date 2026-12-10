@@ -1,0 +1,14 @@
+# Face temperatures of each side of the two contacts; the pipe's own drop and the
+# heat-in contact's jump; heat generated (= out of the heater's walls) and out of the
+# cold face.
+T_adiabatic_face: T_hot_end_heater
+T_heater_interface: T_heater_to_pipe
+T_pipe_in: T_pipe_to_heater
+T_pipe_out: T_pipe_to_sink
+T_sink_interface: T_sink_to_pipe
+T_cold_face: T_cold_end_sink
+T_mean_pipe: T_mean_pipe
+contact_jump: T_heater_to_pipe - T_pipe_to_heater
+pipe_drop: T_pipe_to_heater - T_pipe_to_sink
+Q_source: -(Q_hot_end + Q_heater_to_pipe)
+Q_cold_face: -Q_cold_end

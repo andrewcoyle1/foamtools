@@ -38,6 +38,7 @@ namespace Foamtools.SolidWorksAddin
         public List<SourceChoice> Sources = new List<SourceChoice>();  // "sources": surface heat sources
         public List<ComponentChoice> Components = new List<ComponentChoice>();  // "components": two-resistor (0.21.0)
         public List<OuterWallChoice> OuterWalls = new List<OuterWallChoice>();  // "outer_walls": h on faces (0.22.0)
+        public List<HeatPipeChoice> HeatPipes = new List<HeatPipeChoice>();  // "heat_pipes": k 50000 + R at the heat-in contacts
         public List<SurfaceGoalChoice> SurfaceGoals = new List<SurfaceGoalChoice>();  // "surface_goals": goals on faces
         public List<ContactChoice> Contacts = new List<ContactChoice>();
         public double? BackgroundCellSizeM;
@@ -192,6 +193,9 @@ namespace Foamtools.SolidWorksAddin
                     case "components":
                         foreach (var cc in Obj(v)) if (ComponentChoice.From(cc.Key, Obj(cc.Value)) is ComponentChoice comp) c.Components.Add(comp);
                         break;
+                    case "heat_pipes":
+                        foreach (var hp in Obj(v)) if (HeatPipeChoice.From(hp.Key, Obj(hp.Value)) is HeatPipeChoice pipe) c.HeatPipes.Add(pipe);
+                        break;
                     case "outer_walls":
                         foreach (var ow in Obj(v)) if (OuterWallChoice.From(ow.Key, Obj(ow.Value)) is OuterWallChoice wall) c.OuterWalls.Add(wall);
                         break;
@@ -238,6 +242,7 @@ namespace Foamtools.SolidWorksAddin
                 P("surface_goals", SurfaceGoals.Count == 0 ? null : SurfaceGoals.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("components", Components.Count == 0 ? null : Components.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("outer_walls", OuterWalls.Count == 0 ? null : OuterWalls.Select(x => P(x.Name, x.ToJson())).ToList()),
+                P("heat_pipes", HeatPipes.Count == 0 ? null : HeatPipes.Select(x => P(x.Name, x.ToJson())).ToList()),
                 P("contacts", Contacts.Select(x => (object)x.ToJson()).ToList()),
                 P("background_cell_size_m", BackgroundCellSizeM),
                 P("max_cells", MaxCells),
@@ -608,6 +613,50 @@ namespace Foamtools.SolidWorksAddin
 
         /// <summary>"plate: h 500 W/m²/K, 30 °C", for the tree.</summary>
         public string Text => $"{Name}: h {Choices.F(HWPerM2K)} W/m²/K, {Choices.F(TDegC)} °C";
+    }
+
+    /// <summary>A heat pipe (Flow Simulation's Heat Pipe, its help "Heat Pipes", t/5x.html, and
+    /// "Create a Heat Pipe", t/9c.html; choices `heat_pipes`): the body becomes a solid of
+    /// high conductivity (k 50000 W/(m K), Flow Simulation's), its Effective Thermal Resistance
+    /// (K/W) going on its contacts with the bodies at its heat-in faces (HeatIn), R'' = R x
+    /// their contact area in all.</summary>
+    public sealed class HeatPipeChoice
+    {
+        public const double DefaultK = 50000;
+        public string Name, Body, Note = "";
+        public List<string> HeatIn = new List<string>();
+        public double RKPerW, KWPerMK = DefaultK;
+
+        public string Key => Name.ToLowerInvariant();
+
+        /// <summary>A heat pipe entry, or null if it lacks a body or heat-in bodies.</summary>
+        internal static HeatPipeChoice From(string name, Dictionary<string, object> d)
+        {
+            var h = new HeatPipeChoice
+            {
+                Name = name, Body = Choices.Str(d, "body"), Note = Choices.Str(d, "note") ?? "",
+                HeatIn = Choices.Arr(d.TryGetValue("heat_in", out object v) ? v : null).OfType<string>().ToList(),
+                RKPerW = Choices.Num(d, "R_K_per_W") ?? 0, KWPerMK = Choices.Num(d, "k_W_per_mK") ?? DefaultK,
+            };
+            bool ok = SourceChoice.ValidName(name) && !string.IsNullOrEmpty(h.Body) && h.HeatIn.Count > 0 && !h.HeatIn.Contains(h.Body)
+                      && h.RKPerW >= 0 && h.KWPerMK > 0;
+            return ok ? h : null;
+        }
+
+        internal object ToJson() => new List<KeyValuePair<string, object>>
+        {
+            Choices.P("body", Body),
+            Choices.P("heat_in", HeatIn.Cast<object>().ToList()),
+            Choices.P("R_K_per_W", RKPerW),
+            Choices.P("k_W_per_mK", KWPerMK == DefaultK ? null : (object)KWPerMK),
+            Choices.P("note", Note.Length > 0 ? Note : null),
+        };
+
+        static string N(double x) => x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>"hp1: pipe, heat in from spreader, 0.1 K/W", for the tree.</summary>
+        public string Text => $"{Name}: {Body}, heat in from {string.Join(", ", HeatIn)}, {N(RKPerW)} K/W"
+                              + (KWPerMK == DefaultK ? "" : $", k {N(KWPerMK)} W/m/K");
     }
 
     /// <summary>A two-resistor component (Flow Simulation's compact chip model; choices

@@ -1,0 +1,190 @@
+{
+  "config": {
+    "boundaries": {
+      "cold_end": {
+        "condition": {
+          "T_K": 323.15,
+          "type": "fixed_temperature"
+        },
+        "where": {
+          "domain": [
+            "z+"
+          ]
+        }
+      },
+      "hot_end": {
+        "condition": {
+          "type": "adiabatic"
+        },
+        "where": {
+          "domain": [
+            "z-"
+          ]
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "domain": [
+            "x-",
+            "x+",
+            "y-",
+            "y+"
+          ]
+        }
+      }
+    },
+    "description": "A heater, a 100 mm heat pipe (k 50000, Flow Simulation's) behind its Effective Thermal Resistance at the heat-in face, and a sink held at 323.15 K, along z: the solver with a 250x conductivity contrast. Exact solution in analytic.py.\n",
+    "foamtools": 1,
+    "geometry": {
+      "domain": {
+        "max_m": [
+          0.001,
+          0.001,
+          0.115
+        ],
+        "min_m": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mode": "stl",
+      "scale": 1.0,
+      "surfaces": {}
+    },
+    "interfaces": [
+      {
+        "between": [
+          "heater",
+          "pipe"
+        ],
+        "contact": {
+          "R_m2K_per_W": 2e-06,
+          "k_W_per_mK": null,
+          "thickness_m": null
+        }
+      }
+    ],
+    "materials": {
+      "heat_pipe": {
+        "axes": "global",
+        "cp_J_per_kgK": 385.0,
+        "k_W_per_mK": 50000.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 8960.0
+      },
+      "heater_al": {
+        "axes": "global",
+        "cp_J_per_kgK": 896.0,
+        "k_W_per_mK": 200.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2700.0
+      },
+      "sink_al": {
+        "axes": "global",
+        "cp_J_per_kgK": 896.0,
+        "k_W_per_mK": 200.0,
+        "note": "",
+        "phase": "solid",
+        "rho_kg_per_m3": 2700.0
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": 0.001,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "heat_pipe_bar",
+    "physics": {
+      "ambient": null,
+      "flow": null,
+      "gravity_m_per_s2": null,
+      "radiation": null
+    },
+    "plots": null,
+    "recipe": "cht-steady",
+    "regions": {
+      "heater": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [
+          {
+            "power_W": 0.5
+          }
+        ],
+        "material": "heater_al",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/heater.stl",
+        "two_resistor": null,
+        "type": "solid"
+      },
+      "pipe": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "heat_pipe",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/pipe.stl",
+        "two_resistor": null,
+        "type": "solid"
+      },
+      "sink": {
+        "box_m": null,
+        "cells": null,
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "sink_al",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": "geometry/sink.stl",
+        "two_resistor": null,
+        "type": "solid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.001,
+        "residual": 1e-08,
+        "stop_when_settled": null
+      },
+      "iterations": 3000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "eee2cd7c89442aa73c93794a832eb63dca3cc2f013f9fe4864a9694529d658e1",
+  "foamtools_version": "0.2.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "inputs": {
+    "geometry/heater.stl": "5d264b5e6bb7f1abfe87f1f6fb58c25e56734a7e33764e82133b4d79304b6b1f",
+    "geometry/pipe.stl": "a6df51cd1daf94961f2f064ea4db1eace021f8eb4d68a18bc836ff56ce09a4fb",
+    "geometry/sink.stl": "f6ebd03f3c53cf898310991902950b8c63de7d94c0860bc769e106b824097616"
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.25.0"
+  }
+}

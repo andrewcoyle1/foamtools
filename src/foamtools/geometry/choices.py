@@ -167,6 +167,32 @@ class ComponentChoice(_Strict):
         return self
 
 
+HEAT_PIPE_K = 50000.0  # W/(m K): Flow Simulation's heat pipe (its help, t/5x.html)
+
+
+class HeatPipeChoice(_Strict):
+    """A heat pipe (Flow Simulation's, its help "Heat Pipes", t/5x.html, and "Create a Heat
+    Pipe", t/9c.html): "a solid component of highly conductive material", k 50000 W/(m K),
+    with an Effective Thermal Resistance "applied to the heat in surface". Rendered as the
+    body's material at ``k_W_per_mK`` and a contact resistance between it and the bodies
+    at its heat-in faces (``heat_in``), R'' = R x their contact area in all; its other
+    contacts (the heat-out faces) are perfect."""
+
+    body: str
+    heat_in: Annotated[list[str], Field(min_length=1)]
+    R_K_per_W: Annotated[float, Field(ge=0)] = 0.0
+    k_W_per_mK: Positive = HEAT_PIPE_K
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _not_itself(self):
+        if self.body in self.heat_in:
+            raise ValueError(f"heat_in: {self.body} is the heat pipe itself")
+        if len(set(self.heat_in)) != len(self.heat_in):
+            raise ValueError("heat_in: a body twice")
+        return self
+
+
 class EquationGoal(_Strict):
     """A goal worked out from outputs (Flow Simulation's equation goal): the add-in
     evaluates it from the results; not in the config."""
@@ -295,6 +321,7 @@ class Choices(_Strict):
     surface_goals: dict[Name, SurfaceGoalChoice] = {}  # goals on faces, by name
     components: dict[Name, ComponentChoice] = {}  # two-resistor components, by name
     outer_walls: dict[Name, OuterWallChoice] = {}  # faces cooled from outside, by name
+    heat_pipes: dict[Name, HeatPipeChoice] = {}  # heat pipes, by name
     plots: bool = True  # three planes through the body with the most heat (foamtools plot)
     contacts: list[ContactChoice] = []
     background_cell_size_m: Positive | None = None
@@ -337,6 +364,32 @@ class Choices(_Strict):
                 raise ValueError(
                     f"surface_goals.{name}: named like {other} (outputs are in lower case)"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _heat_pipes(self):
+        seen: dict[str, str] = {}
+        comps = {comp.body: name for name, comp in self.components.items()}
+        for name, hp in self.heat_pipes.items():
+            other = seen.setdefault(hp.body, name)
+            if other != name:
+                raise ValueError(f"heat_pipes.{name}: {hp.body} is already the heat pipe {other}")
+            if hp.body in comps:
+                raise ValueError(
+                    f"heat_pipes.{name}: {hp.body} is the two-resistor component {comps[hp.body]}"
+                )
+            bc = self.bodies.get(hp.body)
+            if bc is not None and bc.material:
+                raise ValueError(
+                    f"heat_pipes.{name}: bodies.{hp.body}.material: a heat pipe's material is "
+                    "its own (k_W_per_mK)"
+                )
+            for cc in self.contacts:
+                if hp.body in cc.between and set(cc.between) & set(hp.heat_in):
+                    raise ValueError(
+                        f"contacts {cc.between[0]}-{cc.between[1]}: the heat pipe {name}'s "
+                        "heat-in contact: its R_K_per_W is the Effective Thermal Resistance"
+                    )
         return self
 
     @model_validator(mode="after")
