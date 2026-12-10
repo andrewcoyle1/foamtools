@@ -20,7 +20,7 @@ surfaces, open faces black; 0.12.0, verified on radiating_gap). In stl mode, flu
 enclosed by STL bodies (`sealed: true`) are solved beside the outside air (0.14.0,
 verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 
-## Scope of version 0.22
+## Scope of version 0.23
 
 | Supported | Not yet (rejected at build time with a message) |
 |---|---|
@@ -41,7 +41,8 @@ verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 | Transient runs of solid-only cases (`run.transient`; 0.11.0), warm start from a finished case (`start_from`) | Transient runs with a fluid region |
 | Stopping once outputs settle (`system/settle`, watched by `foam-remote.sh`) | |
 | Mesh refinement for studies (`mesh.refinement_offset`, `refinement_ratio`): blocks cell counts and the stl background cell, one-cell axes kept | |
-| Boundaries: adiabatic, fixed temperature, heat flux, convective (h, T_ambient, optional emissivity to ambient), empty; on fluids `wall` (no-slip, optional T) and `open` (still ambient air, in and out; blocks region faces and stl domain faces) | `open` on STL surfaces; forced inflow (fans, set velocities) |
+| Boundaries: adiabatic, fixed temperature, heat flux, convective (h, T_ambient, optional emissivity to ambient), empty; on fluids `wall` (no-slip, optional T) and `open` (still ambient air, in and out; blocks region faces and stl domain faces) | `open` on STL surfaces; fans with a fan curve |
+| Forced inflow (0.23.0): `velocity_inlet` (surfaceNormalFixedValue) and `mass_flow_inlet` (flowRateInletVelocity massFlowRate) on fluid faces, beside an `open` face the air leaves by; `p_<inlet>` reported | Inlets with radiation in the air; inlets on STL surfaces |
 
 ## Where it comes from
 
@@ -275,6 +276,30 @@ done against gravity, ρ U·g (the air's potential energy), ṁ g Δz for air ri
 On buoyant_channel that is 1.2e-5 W (ṁ 2.4e-7 kg/s over 5 m), the case's whole 0.41 %
 mismatch; on an electronics enclosure it is about 1e-5 of the heat.
 
+## Inlets (0.23.0)
+
+Flow Simulation's Flow Openings (Inlet Velocity, Inlet Mass Flow); `open` is its
+Environment Pressure (total pressure for air coming in, static for air going out:
+`prghTotalPressure`, which drops the ½ρ|U|² term where the flux leaves). An inlet's
+patch gets, per field (keywords from v2412 tutorials, `~/of/tutorials` in WSL):
+
+| Field | `velocity_inlet` | `mass_flow_inlet` | From |
+|---|---|---|---|
+| U | `surfaceNormalFixedValue`, `refValue uniform -speed` (negative: into the domain) | `flowRateInletVelocity`, `massFlowRate constant m` | adjointOptimisationFoam/topologyOptimisation/monoFluidAero/laminar/3DBox/losses/0.orig/U (refValue −10), simpleFoam/simpleCar; rhoPorousSimpleFoam/angledDuct/common/0.orig/U |
+| T | `fixedValue` | `fixedValue` | buoyantSimpleFoam/comfortHotRoom/0.orig/T (inlet) |
+| p_rgh | `fixedFluxPressure` | `fixedFluxPressure` | buoyantSimpleFoam/comfortHotRoom/0.orig/p_rgh (inlet) |
+| p | `calculated` | `calculated` | as every patch here |
+
+An inlet reports `m_`, `H_`, `H_amb_` and `Q_cond_` as an open face does (the heat it
+carries in, relative to ambient air, is in the energy balance through `Q_<inlet>`), and
+`p_<inlet>`: the face's mean gauge pressure (`surfaceFieldValue areaAverage(p)`), with
+an open outlet at ambient the pressure the flow needs (Flow Simulation's surface goal
+Static Pressure). Its T is fixed, so its temperature output isn't watched; nor is p
+(the flows are). Rejected: an inlet without an open face (nothing holds the pressure
+level), inlets with radiation in the air (its open-face treatment wasn't checked with a
+fixed-T inflow), inlets on STL surfaces. Verified on `forced_channel` and
+`forced_channel_mass` (plane Poiseuille flow). Not checked against v2512.
+
 ## Outputs
 
 Every case reports, through function objects in `system/controlDict`:
@@ -497,6 +522,8 @@ with a cell field, every `solverFreq` iterations.
 | `face_source_wall` | a surface heat source on a face group (0.17.0): two STL walls (k 1 and 10) between fixed temperatures, 3000 W/m2 on A's face against B; topoSet's zone beside the group's patch, the cellZone fvOptions entry, heat in counted in the balance (exact 1D; controls: no source, the power spread through A: 31-63 x the K tolerance) | **verified** 9 Dec 2026 (0.17.0, local v2412; 0.18.0 the same digits, with the heater's goal: T mean and max 9.8e-3 K low, Q 2.04e-8 W, the same shift): interface 9.8e-3 K low (tolerance 0.05 K), heat split 2.04e-8 W (1e-7 W), heat generated 5e-14 W (7.5e-9 W), balance 5.4e-9: each the half-cell shift predicted (`analytic.py --layer`). The split's first tolerance, 7.5e-9 W, left that shift out and failed by it; widened after the run (its README). **Mac (v2512) 9 Dec 2026, 0.17.0: VERIFIED, the same digits.** |
 | `two_resistor_stack` | two-resistor components (0.21.0): a chip (junction k 1000, 20 kW/m2) between a board and a lid (k 1e4: isothermal across) beside a filler (k 1), 2D stl; theta_jc and theta_jb as resistance layers on the top and bottom groups (theta x the STL area), the side against the filler adiabatic (exact: two 1D columns) | **verified** 10 Dec 2026 (0.21.0, local v2412): Tj max 9.0e-5 K and mean 7.5e-5 K low (tolerance 0.01 K), the split 1.7e-8 W (8e-6 W), side 0 W, filler 4.5e-5 K, balance 1.1e-10. Control (the same faces as contact resistances, the side bare): Tj 7.87 K low, 4.2e-3 W through the side. Mac (v2512) not yet. |
 | `convective_faces` | heat transfer coefficients (0.22.0): a 2D stl stack of air (h 50 to 300 K on its bottom domain face, fluidThermo), a slab (k 10, 1000 W/m2) whose top face group loses heat through h 30 to 300 K and is adiabatic to the cap above, and a cap (k 5, 500 W/m2; h 100 to 310 K on the top domain face, solidThermo); exact: 1D layers | **verified** 9 Dec 2026 (0.22.0, local v2412): temperatures within 1.7e-4 K (tolerance 0.01 K; the predicted half-cell offsets g dx2/8k), heat flows 1e-13 W (1e-6 W), cap-slab 0 W, balance 0. Control (the group without h): cap 6.39 K high, 0.63 mW into the cap. Mac (v2512) not yet. |
+| `forced_channel` | velocity inlet (0.23.0): air blown at 0.05 m/s into a heated 2D channel (5 mm x 1 m, plates 310 K, Re_Dh 32) and out through an open face, no gravity; `p_inlet` (exact: plane Poiseuille + Chen's entrance K) | **verified** 10 Dec 2026 (0.23.0, local v2412): m −2.6e-13 kg/s (tolerance 2.9e-10), Δp −0.34 % (1 %), Q carried −2.8e-9 W (2.9e-6 W), balance 5.1e-6. Mac (v2512) not yet. |
+| `forced_channel_mass` | mass-flow inlet (0.23.0): forced_channel at 2e-7 kg/s, plates 320 K (Re_Dh 22) | **verified** 10 Dec 2026 (0.23.0, local v2412): m exact (2e-10), Δp −0.33 % (1 %), Q carried −1.3e-10 W (4e-6 W), balance 4.9e-6. Mac (v2512) not yet. |
 | `heated_cavity_gci` | mesh study, blocks mode: `heated_cavity` at 40², 60², 90²; GCI against Hortmann et al. 1990 (Nu 2.2448) | **accepted** (0.8.0, local v2412 and Mac v2512): p = 1.98, Nu_ext 2.24517 (+0.016 %), GCI 0.136 % |
 
 **0.8.0 rerun** (7 Dec 2026, local v2412; fluid solver tolerances changed, solid-only
@@ -510,6 +537,12 @@ both studies identical to local in every printed digit; heated_cavity differs in
 2.24831), and buoyant_annulus in the 7th (K_eq_outer 1.97968145 against 1.97968173:
 4 MPI processes, Open MPI on the Mac and MPICH locally).
 ## Changelog
+
+- 0.23.0 (10 Dec 2026): forced convection, first slice: `velocity_inlet` and
+  `mass_flow_inlet` conditions on fluid faces (section Inlets), each reporting `p_<name>`
+  besides the open faces' flows; their T is fixed (not watched). New problems
+  `forced_channel` and `forced_channel_mass`. Other cases identical to 0.22.0 apart from
+  the version (no existing case has an inlet).
 
 - 0.22.0 (9 Dec 2026): heat transfer coefficients. `convective` on stl domain faces
   (before: solids in blocks mode only), written for each region touching the face with

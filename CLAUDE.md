@@ -59,6 +59,8 @@ that live **outside** this repo. Read this file fully before changing anything.
   watcher (`settle-watch`) that stops the run once its outputs settle; progress in
   `settle.log`. `FOAM_CASES` overrides `~/cases`. Locally (WSL), a `local: true` host
   does all of this; or by hand: `./Allrun > log.remote 2>&1 & echo $! > .remote.pid`,
+  `LC_ALL=C TZ=UTC0 ps -p $(cat .remote.pid) -o lstart= | tr -s ' ' > .remote.pid.start`
+  (without it the watcher takes the job for ended and quits at once: found 10 Dec 2026),
   then `FOAM_CASES=<parent> SETTLE_EVERY=5 bash foam-remote.sh settle-watch <case>`,
   all in one command (background jobs die with it).
 - `foam-remote.sh` is portable: it mounts the OpenFOAM disk image and uses

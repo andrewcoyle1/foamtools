@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from foamtools.config.schema import CaseConfig, DomainFaces, RegionFaces
+from foamtools.config.schema import FLOWS, INLETS, CaseConfig, DomainFaces, RegionFaces
 
 DEFAULT_P_Pa = 1.0e5  # pressure level when no ambient is given
 FALLBACK_T_K = 300.0
@@ -56,7 +56,7 @@ def boundary_regions(cfg: CaseConfig, b: Any) -> list[str]:
     if isinstance(b.where, RegionFaces):
         return [b.where.region]
     if isinstance(b.where, DomainFaces):
-        if b.condition.type == "open":
+        if b.condition.type in FLOWS:
             return [r for r in cfg.regions if not sealed(cfg, r)]
         return list(cfg.regions)
     return [outer_fluid(cfg)]  # type: ignore[list-item]
@@ -201,6 +201,18 @@ def temperature_patches(cfg: CaseConfig) -> list[tuple[str, str]]:
 def open_boundaries(cfg: CaseConfig) -> list[str]:
     """Names of the boundaries with an ``open`` condition."""
     return [n for n, b in cfg.boundaries.items() if b.condition.type == "open"]
+
+
+def flow_boundaries(cfg: CaseConfig) -> list[str]:
+    """Boundaries air crosses: open faces and (0.23.0) inlets. Each reports the mass flow
+    out (m_), the heat carried in (H_, relative to ambient with H_amb_) and what it
+    conducts (Q_cond_)."""
+    return [n for n, b in cfg.boundaries.items() if b.condition.type in FLOWS]
+
+
+def inlet_boundaries(cfg: CaseConfig) -> list[str]:
+    """Boundaries with an inlet condition (velocity or mass flow), 0.23.0."""
+    return [n for n, b in cfg.boundaries.items() if b.condition.type in INLETS]
 
 
 def reference_pressure(cfg: CaseConfig) -> float:

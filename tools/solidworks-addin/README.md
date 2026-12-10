@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.14.0)
+# foamtools add-in for SOLIDWORKS (0.15.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -44,7 +44,7 @@ deleted one goes to the Recycle Bin.
 | Study | shows the task pane |
 | Clone study | a copy of the active study's choices under a new name, made active |
 | General | gravity, ambient, radiation (and a default emissivity), the air inside (fluid, conducting solid, or left out), background cell, cell limit, iterations, processes, description |
-| Domain | the computational domain (automatic, or a box in mm) and each of its six faces: open (still ambient air; the default), a still wall where the domain is (adiabatic or at a temperature), an outer wall with a heat transfer coefficient to an external fluid (0.12.0, not with radiation yet; drawn teal), or the mounting face (an adiabatic wall moved to the bodies, which stand on it); an emissivity for walls (0: the default). One face at least stays open, one at most is the mounting face. While the page is open the box is drawn in the model, each face a thin see-through slab: open blue, adiabatic wall grey, wall at a temperature orange, mounting face dark grey (temporary bodies: nothing is added to the part) |
+| Domain | the computational domain (automatic, or a box in mm) and each of its six faces: open (still ambient air; the default), a still wall where the domain is (adiabatic or at a temperature), an outer wall with a heat transfer coefficient to an external fluid (0.12.0, not with radiation yet; drawn teal), the mounting face (an adiabatic wall moved to the bodies, which stand on it), or an inlet (0.15.0; Flow Simulation's Flow Openings, Inlet Velocity in m/s normal to the face or Inlet Mass Flow in g/s through the whole face, at a temperature: its help "Create an Opening Condition", `UG_HTML/main/t/a7.html`; open faces are its Environment Pressure; not with radiation yet; drawn green; outputs `m_`, `H_`, `p_inlet_<face>`, the mean gauge pressure); an emissivity for walls (0: the default). One face at least stays open, one at most is the mounting face. While the page is open the box is drawn in the model, each face a thin see-through slab: open blue, adiabatic wall grey, wall at a temperature orange, mounting face dark grey (temporary bodies: nothing is added to the part) |
 | Leave out | bodies not to model, picked in the model or the Solid Bodies folder |
 | Material | for the picked bodies: the CAD's, the library's, or a new one (k one value, or kx, ky, kz for a board) |
 | Heat source | power per body (W); ticks make the bodies' maximum and mean temperatures goals |
@@ -307,6 +307,12 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 24 (0.15.0): inlets on two open domain faces of the study (radiation turned off, the
+choices put back after): an inlet velocity and an inlet mass flow read back, one without a
+flow dropped, the config's `inlet_<face>` boundaries (velocity_inlet at 20 °C, mass_flow_inlet
+at the ambient) out of `open_faces`, `foamtools check`, the tree's item and Delete, the
+Domain page's kinds drawn green, and the import refusing inlets with radiation.
 
 Section 23 (0.14.0): the report of the real case with the study's choices: written into the
 study's folder, self-contained (no `src`/`href` but data), with its goals, balance, goal plots

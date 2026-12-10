@@ -207,11 +207,15 @@ class MountingChoice(_Strict):
 
 class BoundaryChoice(_Strict):
     """A domain face's condition where the domain is (not moved to the bodies, unlike
-    `mounting`): open to the ambient air (the default for a face not listed), or a still
-    wall, adiabatic or at a temperature."""
+    `mounting`): open to the ambient air (the default for a face not listed; Flow
+    Simulation's Environment Pressure), a still wall, adiabatic or at a temperature, or
+    (cht-steady 0.23.0) an inlet blowing air in at a speed or a mass flow (Flow
+    Simulation's Inlet Velocity / Inlet Mass Flow) and T_degC (None: ambient)."""
 
-    type: Literal["open", "wall"]
-    T_degC: float | None = None  # wall: None is adiabatic
+    type: Literal["open", "wall", "inlet"]
+    T_degC: float | None = None  # wall: None is adiabatic; inlet: None is ambient
+    velocity_m_per_s: Positive | None = None  # inlet: normal to the face, into the domain
+    mass_flow_kg_per_s: Positive | None = None  # inlet: through the whole face
     emissivity: Fraction | None = None  # wall, with radiation (None: the default)
     # wall: a heat transfer coefficient to an outside fluid at T_degC (Flow Simulation's
     # outer wall; cht-steady 0.22.0's convective domain face)
@@ -226,6 +230,14 @@ class BoundaryChoice(_Strict):
             raise ValueError(
                 "an open face takes no T_degC, emissivity or h_W_per_m2K (still ambient air)"
             )
+        inlet = (self.velocity_m_per_s, self.mass_flow_kg_per_s)
+        if self.type == "inlet":
+            if sum(x is not None for x in inlet) != 1:
+                raise ValueError("an inlet takes one of velocity_m_per_s and mass_flow_kg_per_s")
+            if self.emissivity is not None or self.h_W_per_m2K is not None:
+                raise ValueError("an inlet takes no emissivity or h_W_per_m2K")
+        elif any(x is not None for x in inlet):
+            raise ValueError("velocity_m_per_s and mass_flow_kg_per_s are for an inlet")
         if self.h_W_per_m2K is not None and self.T_degC is None:
             raise ValueError("h_W_per_m2K needs T_degC, the outside fluid's temperature")
         if self.T_degC is not None and self.T_degC <= -273.15:
@@ -277,6 +289,13 @@ class Choices(_Strict):
     equation_goals: list[EquationGoal] = []  # not in the config
 
     @model_validator(mode="after")
+    def _inlets_without_radiation(self):
+        inlets = [f for f, b in self.boundaries.items() if b.type == "inlet"]
+        if self.radiation and inlets:
+            raise ValueError(f"boundaries.{inlets[0]}: inlets aren't supported with radiation yet")
+        return self
+
+    @model_validator(mode="after")
     def _convective_without_radiation(self):
         cooled = [f for f, b in self.boundaries.items() if b.h_W_per_m2K is not None]
         if self.radiation and cooled:
@@ -287,7 +306,7 @@ class Choices(_Strict):
         return self
 
     def domain_condition(self, face: str) -> str:
-        """'mounting', 'open' or 'wall': what a domain face is."""
+        """'mounting', 'open', 'wall' or 'inlet': what a domain face is."""
         if self.mounting is not None and self.mounting.face == face:
             return "mounting"
         b = self.boundaries.get(face)  # type: ignore[call-overload]

@@ -89,7 +89,7 @@ def test_validation(raw, tmp_path):
         build(both, tmp_path, "a")
     none = copy.deepcopy(raw)
     none["regions"]["outside"]["sealed"] = True
-    with pytest.raises(RecipeError, match="boundaries.top: open boundaries and surfaces"):
+    with pytest.raises(RecipeError, match="boundaries.top: open boundaries, inlets and surfaces"):
         build(none, tmp_path, "b")
     solid = copy.deepcopy(raw)
     solid["regions"]["wall"]["sealed"] = True

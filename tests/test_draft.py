@@ -922,3 +922,55 @@ def test_choices_bad_outer_walls_are_rejected(change, message):
 
     with pytest.raises(ValueError, match=message):
         Choices.model_validate({**FULL, **change})
+
+
+def test_choices_inlets_on_domain_faces(tmp_path):
+    chosen = {
+        **FULL,
+        "radiation": False,
+        "mounting": None,
+        "boundaries": {
+            "x-": {"type": "inlet", "velocity_m_per_s": 0.5, "T_degC": 20.0},
+            "x+": {"type": "inlet", "mass_flow_kg_per_s": 0.002},
+        },
+    }
+    config, output = import_with(tmp_path, chosen)
+    assert "0 TODO" in output, output
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    assert raw["boundaries"]["inlet_x_minus"] == {
+        "where": {"domain": "x-"},
+        "condition": {"type": "velocity_inlet", "speed_m_per_s": 0.5, "T_degC": 20.0},
+    }
+    assert raw["boundaries"]["inlet_x_plus"]["condition"] == {
+        "type": "mass_flow_inlet", "mass_flow_kg_per_s": 0.002,
+        "T_degC": FULL.get("ambient_degC", 25.0),
+    }  # fmt: skip
+    assert "x-" not in raw["boundaries"]["open_faces"]["where"]["domain"]
+    assert "x+" not in raw["boundaries"]["open_faces"]["where"]["domain"]
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"boundaries": {"x+": {"type": "inlet"}}}, "one of velocity_m_per_s"),
+        (
+            {
+                "boundaries": {
+                    "x+": {"type": "inlet", "velocity_m_per_s": 1, "mass_flow_kg_per_s": 1e-3}
+                }
+            },
+            "one of velocity_m_per_s",
+        ),  # fmt: skip
+        ({"boundaries": {"x+": {"type": "wall", "velocity_m_per_s": 1}}}, "are for an inlet"),
+        (
+            {"boundaries": {"x+": {"type": "inlet", "velocity_m_per_s": 1, "emissivity": 0.5}}},
+            "takes no emissivity",
+        ),
+        ({"boundaries": {"x+": {"type": "inlet", "velocity_m_per_s": 1}}}, "with radiation"),
+    ],
+)
+def test_choices_bad_inlets_are_rejected(change, message):
+    from foamtools.geometry.choices import Choices
+
+    with pytest.raises(ValueError, match=message):
+        Choices.model_validate({**FULL, "radiation": True, **change})

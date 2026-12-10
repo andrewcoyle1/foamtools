@@ -21,7 +21,7 @@ from typing import Any
 
 from foamlib import DimensionSet
 
-from foamtools.config.schema import SurfaceFaces
+from foamtools.config.schema import FLOWS, SurfaceFaces
 from foamtools.recipes.base import Output, Recipe, RecipeError, register
 from foamtools.recipes.cht_steady import radiation, stl_mesh, template
 from foamtools.recipes.cht_steady.blocks import block_mesh_dict
@@ -62,7 +62,9 @@ from foamtools.recipes.cht_steady.scripts import (
 from foamtools.recipes.cht_steady.topology import (
     face_sources,
     face_zones,
+    flow_boundaries,
     initial_temperature,
+    inlet_boundaries,
     neighbours,
     open_boundaries,
     outer_fluid,
@@ -73,7 +75,7 @@ from foamtools.recipes.cht_steady.topology import (
 @register
 class ChtSteady(Recipe):
     name = "cht-steady"
-    version = "0.22.0"
+    version = "0.23.0"
     solver = "chtMultiRegionSimpleFoam"
     transient_solver = "chtMultiRegionFoam"  # run.transient
     base_tutorial = "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet"
@@ -96,12 +98,12 @@ class ChtSteady(Recipe):
                 needs = [
                     n
                     for n, b in cfg.boundaries.items()
-                    if b.condition.type == "open" or isinstance(b.where, SurfaceFaces)
+                    if b.condition.type in FLOWS or isinstance(b.where, SurfaceFaces)
                 ]
                 if needs:
                     problems.append(
-                        f"boundaries.{needs[0]}: open boundaries and surfaces bound the air "
-                        "outside, and every fluid is sealed"
+                        f"boundaries.{needs[0]}: open boundaries, inlets and surfaces bound "
+                        "the air outside, and every fluid is sealed"
                     )
             if not cfg.fluids() and cfg.geometry.surfaces:  # type: ignore[union-attr]
                 problems.append(
@@ -119,6 +121,7 @@ class ChtSteady(Recipe):
                     f"boundaries.{bname}.where: open boundaries go on domain faces, "
                     "not on STL surfaces"
                 )
+        problems += _inlet_problems(cfg)
         problems += _orthotropic_problems(cfg)
         problems += _two_resistor_problems(cfg)
         problems += _cooled_group_problems(cfg)
@@ -361,9 +364,10 @@ class ChtSteady(Recipe):
     @staticmethod
     def _sealed_checks(cfg: ChtSteadyConfig) -> str:
         """Allrun lines checking, once meshed, that sealed fluids touch no open face
-        and the outside fluid does (empty without a sealed fluid and an open face)."""
+        and the outside fluid does (empty without a sealed fluid and an open face).
+        0.23.0: inlets count as open faces here."""
         lines = []
-        opened = open_boundaries(cfg)
+        opened = flow_boundaries(cfg)
         shut = [f for f in cfg.fluids() if cfg.regions[f].sealed]
         if opened and shut:
             lines += [SEALED_TOUCHES_NONE.format(region=f, patch=p) for f in shut for p in opened]
@@ -448,8 +452,8 @@ class ChtSteady(Recipe):
         return case_outputs(cfg)
 
 
-# Boundaries that carry no heat through a solid (open: a solid's piece is adiabatic).
-NO_HEAT = {"adiabatic", "empty", "open"}
+# Boundaries that carry no heat through a solid (open, inlets: a solid's piece is adiabatic).
+NO_HEAT = {"adiabatic", "empty", "open", "velocity_inlet", "mass_flow_inlet"}
 
 
 def _orthotropic_problems(cfg: Any) -> list[str]:
@@ -485,6 +489,25 @@ def _orthotropic_problems(cfg: Any) -> list[str]:
                 f"regions.{a}, regions.{b}: two orthotropic solids that may touch aren't "
                 "supported (the heat between them couldn't be reported)"
             )
+    return problems
+
+
+def _inlet_problems(cfg: ChtSteadyConfig) -> list[str]:
+    """0.23.0: inlets blow air in; it leaves through an open face (Flow Simulation's
+    Environment Pressure), which also holds the pressure level."""
+    inlets = inlet_boundaries(cfg)
+    if not inlets:
+        return []
+    problems = []
+    if not open_boundaries(cfg):
+        problems.append(
+            f"boundaries.{inlets[0]}: an inlet needs an open boundary for the air to leave by "
+            "(the environment pressure)"
+        )
+    if radiation.radiating(cfg):
+        problems.append(
+            f"boundaries.{inlets[0]}: inlets aren't supported with radiation in the air yet"
+        )
     return problems
 
 

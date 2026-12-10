@@ -567,3 +567,26 @@ def test_gci_study_meshes_are_the_planned_ones(tmp_path):
             counts = [b for b in blocks[2:] if not isinstance(b, str) and len(b) == 3]
             found.append(tuple(counts[0]))
         assert found == expected, name
+
+
+@pytest.mark.parametrize("name", ["forced_channel", "forced_channel_mass"])
+def test_forced_channel_case_matches_parameters(name):
+    problem = ROOT / "verification" / name
+    m = load_analytic(problem)
+    p = getattr(m, "PARAMS", None) or m.Params()
+    raw, _ = load_config(problem / "case.yaml")
+    cfg = get_recipe("cht-steady").validate(raw)
+    (lo, hi) = cfg.regions["channel"].box_m
+    assert (hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) == pytest.approx((p.h, p.L, p.depth))
+    assert tuple(cfg.regions["channel"].cells) == (p.cells_across, p.cells_along, 1)
+    inlet = cfg.boundaries["inlet"].condition
+    assert inlet.T_K == p.T_in
+    if p.m_in:
+        assert inlet.type == "mass_flow_inlet" and inlet.mass_flow_kg_per_s == p.m_in
+    else:
+        assert inlet.type == "velocity_inlet" and inlet.speed_m_per_s == p.U_in
+    assert cfg.boundaries["walls"].condition.T_K == p.T_w
+    assert cfg.physics.ambient.p_Pa == p.p
+    air = cfg.materials["air_benchmark"]
+    assert (air.mu_Pa_s, air.Pr, air.cp_J_per_kgK) == (p.mu, p.Pr, p.cp)
+    assert air.molar_mass_kg_per_kmol == p.M

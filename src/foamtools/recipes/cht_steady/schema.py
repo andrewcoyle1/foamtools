@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import PositiveFloat, PositiveInt, model_validator
 
 from foamtools.config.schema import (
+    FLOWS,
     CaseConfig,
     Identifier,
     Strict,
@@ -116,7 +117,7 @@ class ChtSteadyConfig(CaseConfig):
                 errors.append("physics: flow and gravity need a fluid region")
             if p.radiation is not None and p.radiation.model != "off":
                 errors.append("physics.radiation: needs a fluid region to radiate through")
-        uses_open = any(b.condition.type == "open" for b in self.boundaries.values())
+        uses_open = any(b.condition.type in FLOWS for b in self.boundaries.values())
         radiating = p.radiation is not None and p.radiation.model != "off"
         if (uses_open or radiating) and p.ambient is None:
             errors.append("physics.ambient: required with open boundaries or radiation")

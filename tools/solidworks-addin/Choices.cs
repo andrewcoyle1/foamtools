@@ -420,32 +420,43 @@ namespace Foamtools.SolidWorksAddin
         public double? TDegC;         // wall: null is adiabatic
         public double? Emissivity;    // wall, with radiation: null is the default
         public double? HWPerM2K;      // wall: a heat transfer coefficient to an external fluid at TDegC (0.22.0)
+        public double? VelocityMPerS;   // inlet (0.15.0): normal to the face, into the domain
+        public double? MassFlowKgPerS;  // inlet: through the whole face; one of the two
         public string Note = "";
 
         internal static BoundaryChoice From(Dictionary<string, object> d)
         {
             string t = Choices.Str(d, "type");
-            if (t != "open" && t != "wall") return null;
+            if (t != "open" && t != "wall" && t != "inlet") return null;
             var b = new BoundaryChoice
             {
                 Type = t, TDegC = Choices.Num(d, "T_degC"), Emissivity = Choices.Num(d, "emissivity"),
                 HWPerM2K = Choices.Num(d, "h_W_per_m2K"), Note = Choices.Str(d, "note") ?? "",
+                VelocityMPerS = Choices.Num(d, "velocity_m_per_s"), MassFlowKgPerS = Choices.Num(d, "mass_flow_kg_per_s"),
             };
             if (!(b.HWPerM2K > 0) || b.TDegC == null) b.HWPerM2K = null;  // the import needs both
+            if (!(b.VelocityMPerS > 0)) b.VelocityMPerS = null;
+            if (!(b.MassFlowKgPerS > 0) || b.VelocityMPerS != null) b.MassFlowKgPerS = null;  // one of the two
+            if (t == "inlet" && b.VelocityMPerS == null && b.MassFlowKgPerS == null) return null;
             return b;
         }
 
         internal List<KeyValuePair<string, object>> ToJson() => new List<KeyValuePair<string, object>>
         {
             Choices.P("type", Type),
-            Choices.P("T_degC", Type == "wall" ? TDegC : null),
+            Choices.P("T_degC", Type != "open" ? TDegC : null),
             Choices.P("emissivity", Type == "wall" ? Emissivity : null),
             Choices.P("h_W_per_m2K", Type == "wall" ? HWPerM2K : null),
+            Choices.P("velocity_m_per_s", Type == "inlet" ? VelocityMPerS : null),
+            Choices.P("mass_flow_kg_per_s", Type == "inlet" ? MassFlowKgPerS : null),
             Choices.P("note", Note.Length > 0 ? Note : null),
         };
 
-        /// <summary>"open", "adiabatic wall", "wall at 30 °C" or "outer wall, h 15 W/m²/K, 30 °C".</summary>
+        /// <summary>"open", "adiabatic wall", "wall at 30 °C", "outer wall, h 15 W/m²/K, 30 °C" or
+        /// "inlet velocity 2 m/s, 25 °C".</summary>
         public string Text => Type == "open" ? "open"
+            : Type == "inlet" ? (VelocityMPerS is double v ? $"inlet velocity {Choices.F(v)} m/s" : $"inlet mass flow {Choices.F(MassFlowKgPerS ?? 0)} kg/s")
+                + (TDegC is double ti ? $", {Choices.F(ti)} °C" : "")
             : HWPerM2K is double h && TDegC is double tf ? $"outer wall, h {Choices.F(h)} W/m²/K, {Choices.F(tf)} °C"
             : TDegC is double t ? $"wall at {Choices.F(t)} °C" : "adiabatic wall";
     }

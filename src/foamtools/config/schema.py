@@ -371,6 +371,34 @@ class Open(Strict):
     type: Literal["open"]
 
 
+class VelocityInlet(Strict):
+    """Air blown in at a speed normal to the face (Flow Simulation's Inlet Velocity) and
+    a temperature. 0.23.0."""
+
+    type: Literal["velocity_inlet"]
+    speed_m_per_s: PositiveFloat
+    T_K: PositiveFloat
+
+    @model_validator(mode="before")
+    @classmethod
+    def _temp(cls, data: Any) -> Any:
+        return normalise_temperature(data, "T", required=True)
+
+
+class MassFlowInlet(Strict):
+    """A mass flow blown in through the face (Flow Simulation's Inlet Mass Flow) at a
+    temperature. In a 2D case, the flow through the slab's depth. 0.23.0."""
+
+    type: Literal["mass_flow_inlet"]
+    mass_flow_kg_per_s: PositiveFloat
+    T_K: PositiveFloat
+
+    @model_validator(mode="before")
+    @classmethod
+    def _temp(cls, data: Any) -> Any:
+        return normalise_temperature(data, "T", required=True)
+
+
 class Wall(Strict):
     type: Literal["wall"]
     T_K: PositiveFloat | None = None  # None: adiabatic
@@ -387,13 +415,24 @@ class Empty(Strict):
 
 
 Condition = Annotated[
-    Adiabatic | FixedTemperature | HeatFlux | Convective | Open | Wall | Empty,
+    Adiabatic
+    | FixedTemperature
+    | HeatFlux
+    | Convective
+    | Open
+    | VelocityInlet
+    | MassFlowInlet
+    | Wall
+    | Empty,
     Field(discriminator="type"),
 ]
 
 #: conditions that only make sense on a solid, or only on a fluid
 SOLID_ONLY = {"heat_flux", "convective"}
-FLUID_ONLY = {"open"}
+FLUID_ONLY = {"open", "velocity_inlet", "mass_flow_inlet"}
+#: conditions where air crosses the boundary (0.23.0: inlets beside open faces)
+INLETS = {"velocity_inlet", "mass_flow_inlet"}
+FLOWS = {"open"} | INLETS
 
 
 class Boundary(Strict):
@@ -823,7 +862,7 @@ class CaseConfig(Strict):
                 if unknown:
                     errors.append(f"{key}.where.surface: no surface {', '.join(unknown)}")
                     continue
-                if ctype in SOLID_ONLY or ctype == "empty":
+                if ctype in SOLID_ONLY or ctype == "empty" or ctype in INLETS:
                     errors.append(f"{key}.condition: {ctype} can't go on a surface")
                 targets = [("surface", n) for n in b.where.surface]
             else:

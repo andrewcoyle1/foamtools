@@ -14,7 +14,9 @@ namespace Foamtools.SolidWorksAddin
     /// temperature), an outer wall with a heat transfer coefficient to an external fluid
     /// (Flow Simulation's Outer Wall, Heat Transfer Coefficient and External Fluid
     /// Temperature: installed help UG_HTML/main/t/3z.html; 0.11.0, not with radiation), or
-    /// the mounting face: an adiabatic wall moved to the bodies, which stand on it. One
+    /// the mounting face: an adiabatic wall moved to the bodies, which stand on it, or
+    /// (0.15.0) an inlet: Flow Simulation's Flow Openings, Inlet Velocity and Inlet Mass
+    /// Flow (installed help UG_HTML/main/t/a7.html; open is its Environment Pressure). One
     /// face at least stays open; one at most is the mounting face.
     /// </summary>
     [ComVisible(true)]
@@ -26,6 +28,7 @@ namespace Foamtools.SolidWorksAddin
         readonly IPropertyManagerPageNumberbox[] temp = new IPropertyManagerPageNumberbox[6];
         readonly IPropertyManagerPageNumberbox[] eps = new IPropertyManagerPageNumberbox[6];
         readonly IPropertyManagerPageNumberbox[] htc = new IPropertyManagerPageNumberbox[6];
+        readonly IPropertyManagerPageNumberbox[] flow = new IPropertyManagerPageNumberbox[6];
         readonly DomainView view;
 
         /// <summary>The conditions a face can take, in the combo's order.</summary>
@@ -36,6 +39,8 @@ namespace Foamtools.SolidWorksAddin
             "Wall at a temperature",
             "Mounting face: adiabatic wall at the bodies",
             "Outer wall: heat transfer coefficient",
+            "Inlet Velocity: air blown in",
+            "Inlet Mass Flow: air blown in",
         };
 
         public DomainPage(ISession s, IModelDoc2 doc, Study study)
@@ -59,9 +64,13 @@ namespace Foamtools.SolidWorksAddin
                 string cond = c.ConditionOf(f);
                 c.Boundaries.TryGetValue(f, out BoundaryChoice b);
                 g = Group(100 + k, "Face " + Choices.FaceText(f) + $" ({f})");
-                int sel = cond == "mounting" ? 3 : cond == "open" ? 0 : b.HWPerM2K != null ? 4 : b.TDegC != null ? 2 : 1;
+                int sel = cond == "mounting" ? 3 : cond == "open" ? 0 : cond == "inlet" ? (b.VelocityMPerS != null ? 5 : 6)
+                    : b.HWPerM2K != null ? 4 : b.TDegC != null ? 2 : 1;
                 kind[k] = Combo(g, 200 + 10 * k, null, "What this face of the domain is", Kinds, sel);
-                temp[k] = Number(g, 201 + 10 * k, "Temperature (°C; a wall at one, or the external fluid's)", "", -60, 1000, b?.TDegC ?? c.AmbientDegC, 1);
+                temp[k] = Number(g, 201 + 10 * k, "Temperature (°C; a wall at one, the external fluid's, or an inlet's air)", "", -60, 1000, b?.TDegC ?? c.AmbientDegC, 1);
+                flow[k] = Number(g, 204 + 10 * k, "Velocity (m/s) or mass flow (g/s; an inlet)",
+                                 "Inlet Velocity: normal to the face, into the domain. Inlet Mass Flow: through the whole face", 0, 1e6,
+                                 b?.VelocityMPerS ?? (b?.MassFlowKgPerS * 1000) ?? 1, 0.1);
                 htc[k] = Number(g, 203 + 10 * k, "Heat transfer coefficient (W/m²/K; an outer wall)",
                                 "Q = h (T_f − T_w) A to the external fluid at the temperature above", 0, 1e6, b?.HWPerM2K ?? 10, 1);
                 eps[k] = Number(g, 202 + 10 * k, "Emissivity (a wall; 0: the default)", epsTip, 0, 1,
@@ -117,7 +126,7 @@ namespace Foamtools.SolidWorksAddin
             view.Show(lo, hi, f =>
             {
                 int k = Array.IndexOf(Choices.Faces, f);
-                switch (KindOf(k)) { case 1: return "wall"; case 2: return "temperature"; case 3: return "mounting"; case 4: return "outer"; default: return "open"; }
+                switch (KindOf(k)) { case 1: return "wall"; case 2: return "temperature"; case 3: return "mounting"; case 4: return "outer"; case 5: case 6: return "inlet"; default: return "open"; }
             });
             if (view.Problem != null) Message("The domain can't be drawn: " + view.Problem);
         }
@@ -145,6 +154,16 @@ namespace Foamtools.SolidWorksAddin
             if (Enumerable.Range(0, 6).Any(k => kinds[k] == 4 && !(htc[k].Value > 0)))
             {
                 Session.Warn("Computational domain: an outer wall's heat transfer coefficient must be above 0.");
+                return false;
+            }
+            if ((kinds.Contains(5) || kinds.Contains(6)) && c.Radiation)
+            {
+                Session.Warn("Computational domain: inlets aren't supported with radiation yet (General settings).");
+                return false;
+            }
+            if (Enumerable.Range(0, 6).Any(k => kinds[k] >= 5 && !(flow[k].Value > 0)))
+            {
+                Session.Warn("Computational domain: an inlet's velocity or mass flow must be above 0.");
                 return false;
             }
             if (!kinds.Contains(0))
@@ -177,6 +196,14 @@ namespace Foamtools.SolidWorksAddin
                     c.MountingFace = f;
                     c.MountingEmissivity = e;
                 }
+                else if (kinds[k] >= 5)
+                    c.Boundaries[f] = new BoundaryChoice
+                    {
+                        Type = "inlet", TDegC = temp[k].Value,
+                        VelocityMPerS = kinds[k] == 5 ? (double?)flow[k].Value : null,
+                        MassFlowKgPerS = kinds[k] == 6 ? (double?)(flow[k].Value / 1000) : null,
+                        Note = notes.TryGetValue(f, out string ni) ? ni : "",
+                    };
                 else if (kinds[k] != 0)
                     c.Boundaries[f] = new BoundaryChoice
                     {

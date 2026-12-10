@@ -1,0 +1,58 @@
+# forced_channel with a mass-flow inlet: 2e-7 kg/s through the 1 mm deep slab.
+# Numbers here must match analytic.py; a test checks that.
+foamtools: 1
+recipe: cht-steady
+name: forced_channel_mass
+description: >
+  2D channel of air, 5 mm between two plates at 320 K and 1 m long, 2e-7 kg/s of air
+  blown in at 300 K, leaving through an open face at ambient pressure. No gravity.
+  Fully developed over almost the whole length: plane Poiseuille flow of air at the
+  plates' temperature, so the pressure drop and the heat carried are known.
+
+materials:
+  air_benchmark:
+    phase: gas
+    model: ideal_gas
+    molar_mass_kg_per_kmol: 28.96
+    mu_Pa_s: 1.8e-05
+    Pr: 0.71
+    cp_J_per_kgK: 1007.0
+
+geometry: { mode: blocks }
+
+regions:
+  channel:
+    type: fluid
+    material: air_benchmark
+    box_m: [[0.0, 0.0, 0.0], [0.005, 1.0, 0.001]]
+    cells: [40, 800, 1]
+
+boundaries:
+  walls:
+    where: { region: channel, face: [x-, x+] }
+    condition: { type: wall, T_K: 320.0 }
+  inlet:
+    where: { region: channel, face: y- }
+    condition: { type: mass_flow_inlet, mass_flow_kg_per_s: 2.0e-7, T_K: 300.0 }
+  outlet:
+    where: { region: channel, face: y+ }
+    condition: { type: open }
+  sides:
+    where: { region: channel, face: [z-, z+] }
+    condition: { type: empty }
+
+physics:
+  gravity_m_per_s2: [0, 0, 0]
+  ambient: { T_K: 300.0, p_Pa: 100000.0 }
+  flow: laminar
+  radiation: { model: "off" }
+
+run:
+  iterations: 20000
+  write_interval: 500
+  convergence:
+    residual: 1.0e-6
+    energy_balance_rel: 0.005
+    # Stop once settled: a tenth of each tolerance over one write interval, the
+    # drift verify allows (Q tolerance 4.03e-6 W).
+    stop_when_settled: { T_K: 1.0e-4, Q_W: 4.0e-7 }

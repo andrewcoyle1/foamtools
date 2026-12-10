@@ -399,8 +399,9 @@ namespace Foamtools.SolidWorksAddin
                 string what = cond == "mounting" ? "mounting face" : b?.Text ?? "open";
                 string tip = cond == "mounting" ? "Mounting face: a still, adiabatic wall moved to the bodies, which stand on it"
                     : cond == "open" ? "Open: still ambient air at the ambient temperature and pressure"
+                    : cond == "inlet" ? $"Air blown in ({b.Text}); it leaves by the open faces"
                     : $"A still wall where the domain is, {(b.TDegC is double t ? $"at {F(t)} °C" : "adiabatic")}";
-                if (cond != "open" && c.Radiation)
+                if (cond != "open" && cond != "inlet" && c.Radiation)
                     tip += e is double ev ? $"; emissivity {F(ev)}" : c.DefaultEmissivity is double dv ? $"; emissivity {F(dv)} (the default)" : "; no emissivity (TODO)";
                 if (b != null && b.Note.Length > 0) tip += $" ({b.Note})";
                 group.Children.Add(new Item

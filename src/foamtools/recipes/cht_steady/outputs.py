@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from foamtools.config.schema import CaseConfig
+from foamtools.config.schema import FLOWS, CaseConfig
 from foamtools.recipes.base import Output
 from foamtools.recipes.cht_steady import radiation
 from foamtools.recipes.cht_steady.topology import (
     boundary_region,
     cooled_zones,
+    flow_boundaries,
+    inlet_boundaries,
     interface_pieces,
-    open_boundaries,
     orthotropic_regions,
     patch_outputs,
     split_boundaries,
@@ -69,7 +70,7 @@ def outputs(cfg: CaseConfig) -> list[Output]:
     # radiating_channel). On an open boundary this is the heat conducted (and, with
     # radiation, radiated) through it (Q_cond_<name>); see below for the heat the air
     # carries.
-    opened = set(open_boundaries(cfg))
+    opened = set(flow_boundaries(cfg))
     split = split_boundaries(cfg)
     ortho = set(orthotropic_regions(cfg))
     for name, patch, region, optional in patches:
@@ -184,6 +185,16 @@ def outputs(cfg: CaseConfig) -> list[Output]:
                    region=region, patch=name, optional=optional,
                    missing_value=0.0 if optional else None, scale=h_a, steady_mean=True)
         )  # fmt: skip
+    # Inlets (0.23.0): the mean static (gauge) pressure on each, Flow Simulation's
+    # surface goal "Static Pressure"; with an open outlet at ambient, the pressure drop.
+    for name in sorted(inlet_boundaries(cfg)):
+        region = boundary_region(cfg, cfg.boundaries[name])
+        optional = not cfg.blocks
+        outs.append(
+            Output(f"p_{name}", "pressure", "Pa", f"p_{name}",
+                   f"**/p_{name}/**/surfaceFieldValue.dat", "areaAverage(p)",
+                   region=region, patch=name, optional=optional, steady_mean=True)
+        )  # fmt: skip
     # Radiation (0.12.0): the radiative part of Q_cond_<name> on each open boundary,
     # positive into the region (qr is positive into the boundary), reported on its own.
     # Not added into Q_<name>: wallHeatFlux already includes it in Q_cond_<name>
@@ -238,6 +249,21 @@ def function_object(o: Output, every_step: bool = False) -> dict[str, Any]:
             "writeControl": "timeStep",
             "writeInterval": 1,
             "log": False,
+        }
+    if o.function_object.startswith("p_"):  # 0.23.0: an inlet's mean static pressure
+        return {
+            "type": "surfaceFieldValue",
+            "libs": ["fieldFunctionObjects"],
+            "region": o.region,
+            "regionType": "patch",
+            "name": o.patch,
+            "operation": "areaAverage",
+            "fields": ["p"],
+            "writeFields": False,
+            "writeControl": "timeStep",
+            "writeInterval": 1,
+            "log": False,
+            **({"errors": "warn"} if o.optional else {}),
         }
     if o.function_object.startswith(("T_", "Tmax_")):
         return {
@@ -326,7 +352,7 @@ def settle_spec(cfg: CaseConfig, outs: list[Output]) -> str:
     """
     settled = cfg.run.convergence.stop_when_settled
     assert settled is not None
-    opened = set(open_boundaries(cfg))
+    opened = set(flow_boundaries(cfg))
     lines = [
         "# Written by foamtools. foam-remote.sh stops the run (stopAt writeNow) once",
         "# every series below has varied by less than its limit over the last `window`",
@@ -351,6 +377,8 @@ def settle_spec(cfg: CaseConfig, outs: list[Output]) -> str:
         folder = f"postProcessing/{o.region}/{o.function_object}/0"
         if o.quantity == "mass_flow" or o.name.startswith(("H_amb_", "Q_rad_last_")):
             continue  # the heat it carries (H_<name>) is watched
+        if o.quantity == "pressure":
+            continue  # an inlet's pressure (0.23.0): the flows and temperatures are watched
         if o.function_object.startswith(("H_", "Q_rad_")):  # Time weightedSum(h) / qr
             line = f"{folder}/surfaceFieldValue.dat - 2 {settled.Q_W:g}"
         elif o.quantity == "heat_flow":  # Time patch min max integral
@@ -375,11 +403,13 @@ def _constant(cfg: CaseConfig, o: Output) -> bool:
     if b is None:  # a region-wide output or an interface
         return False
     c = b.condition
-    fixed_T = c.type == "fixed_temperature" or (c.type == "wall" and c.T_K is not None)
+    fixed_T = c.type in ("fixed_temperature", "velocity_inlet", "mass_flow_inlet") or (
+        c.type == "wall" and c.T_K is not None
+    )
     if o.quantity == "temperature":
         return fixed_T
     fluid = o.region in cfg.fluids()
-    if c.type == "empty" or (c.type == "open" and not fluid):
+    if c.type == "empty" or (c.type in FLOWS and not fluid):
         return True
     if c.type == "adiabatic" or (c.type == "wall" and c.T_K is None):
         return not (fluid and radiation.radiating(cfg))

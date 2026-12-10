@@ -48,6 +48,7 @@ namespace Foamtools.SolidWorksAddin
                 case "wall": return new[] { 0.6, 0.6, 0.6, 0.55 };
                 case "temperature": return new[] { 1.0, 0.55, 0.1, 0.5 };
                 case "outer": return new[] { 0.1, 0.7, 0.6, 0.5 };  // outer wall, h (0.11.0): teal
+                case "inlet": return new[] { 0.3, 0.75, 0.3, 0.6 };  // inlet (0.15.0): green
                 default: return new[] { 0.45, 0.7, 1.0, 0.8 };  // open
             }
         }

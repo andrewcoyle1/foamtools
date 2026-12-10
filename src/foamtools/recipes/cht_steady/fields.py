@@ -143,6 +143,28 @@ def write_fields(
         U_bc[name] = {"type": "pressureInletOutletVelocity", "value": [0.0, 0.0, 0.0]}
         prgh_bc[name] = {"type": "prghTotalPressure", "p0": ("uniform", p0), "value": p0}
 
+    def inlet(name: str, condition: Any) -> None:
+        # 0.23.0. A velocity inlet: surfaceNormalFixedValue, refValue negative = into the
+        # domain (tutorial adjointOptimisationFoam/.../3DBox/losses, refValue -10); a mass
+        # flow: flowRateInletVelocity massFlowRate (rhoPorousSimpleFoam/angledDuct). T
+        # fixedValue and p_rgh fixedFluxPressure as tutorial buoyantSimpleFoam/comfortHotRoom
+        # (its inlet: U fixedValue, T fixedValue 290, p_rgh fixedFluxPressure).
+        T_bc[name] = {"type": "fixedValue", "value": condition.T_K}
+        p_bc[name] = {"type": "calculated", "value": p0}
+        if condition.type == "velocity_inlet":
+            U_bc[name] = {
+                "type": "surfaceNormalFixedValue",
+                "refValue": -condition.speed_m_per_s,  # foamlib adds `uniform`
+                "value": [0.0, 0.0, 0.0],
+            }
+        else:
+            U_bc[name] = {
+                "type": "flowRateInletVelocity",
+                "massFlowRate": ("constant", condition.mass_flow_kg_per_s),
+                "value": [0.0, 0.0, 0.0],
+            }
+        prgh_bc[name] = {"type": "fixedFluxPressure", "value": p0}
+
     radiating = radiation.radiating(cfg)
 
     def own_wall_T(condition: Any) -> dict[str, Any]:
@@ -164,6 +186,12 @@ def write_fields(
             if fluid and own:
                 open_face(bname, cfg.physics.ambient.T_K)  # type: ignore[attr-defined]
             else:  # a solid's piece of an open domain face (stl mode): adiabatic
+                wall(bname, {"type": "zeroGradient"})
+            continue
+        if b.condition.type in ("velocity_inlet", "mass_flow_inlet"):
+            if fluid and own:
+                inlet(bname, b.condition)
+            else:  # a solid's piece of the face (stl mode): adiabatic
                 wall(bname, {"type": "zeroGradient"})
             continue
         wall(bname, own_wall_T(b.condition) if own else {"type": "zeroGradient"})

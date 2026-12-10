@@ -532,9 +532,10 @@ JUNCTION = "two_resistor_junction"
 JUNCTION_K = 1000.0
 
 
-def wall_name(face: str) -> str:
-    """The boundary a chosen wall on a domain face becomes: x- -> wall_x_minus."""
-    return f"wall_{face[0]}_{'minus' if face[1] == '-' else 'plus'}"
+def wall_name(face: str, kind: str = "wall") -> str:
+    """The boundary a chosen wall (or inlet) on a domain face becomes: x- ->
+    wall_x_minus (inlet_x_minus)."""
+    return f"{kind}_{face[0]}_{'minus' if face[1] == '-' else 'plus'}"
 
 
 def plot_planes(facts: Facts, c, region: dict[str, str]) -> list[str]:
@@ -985,6 +986,21 @@ def render(
             + (f" ({b.note})" if b.note else ""),
             f"    where: {{ domain: {f} }}",
             f"    condition: {{ {wall} }}",
+        ]
+    for f in [f for f in every if c.domain_condition(f) == "inlet"]:  # cht-steady 0.23.0
+        b = c.boundaries[f]  # type: ignore[index]
+        T = b.T_degC if b.T_degC is not None else c.ambient_degC
+        if b.velocity_m_per_s is not None:
+            cond = f"type: velocity_inlet, speed_m_per_s: {_num(b.velocity_m_per_s)}"
+            what = f"{_num(b.velocity_m_per_s)} m/s"
+        else:
+            cond = f"type: mass_flow_inlet, mass_flow_kg_per_s: {_num(b.mass_flow_kg_per_s)}"
+            what = f"{_num(b.mass_flow_kg_per_s)} kg/s"
+        out += [
+            f"  {wall_name(f, 'inlet')}:   # chosen: air blown in, {what} at {_num(T)} degC"
+            + (f" ({b.note})" if b.note else ""),
+            f"    where: {{ domain: {f} }}",
+            f"    condition: {{ {cond}, T_degC: {_num(T)} }}",
         ]
     if mount is None and not walls:
         out += [

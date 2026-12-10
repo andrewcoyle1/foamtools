@@ -300,6 +300,7 @@ static class Program
         CheckSurfaceGoals(exe, study, facts, given != null);
         CheckComponents(exe, study, facts, given != null);
         CheckOuterWalls(exe, study, facts, given != null);
+        CheckInlets(exe, study, facts, given != null);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
         Application.EnableVisualStyles();
@@ -1476,6 +1477,63 @@ static class Program
         finally
         {
             File.WriteAllBytes(study.ManifestPath, manifestBefore);
+            File.WriteAllText(study.ChoicesPath, choicesBefore);
+            RunSync(exe, study.Apply(), study.Folder);
+        }
+    }
+
+    /// <summary>Section 24: inlets on domain faces (choices `boundaries` type inlet,
+    /// cht-steady 0.23.0): Flow Simulation's Inlet Velocity and Inlet Mass Flow. Rendered
+    /// with radiation off (inlets refuse it), then the study's choices put back.</summary>
+    static void CheckInlets(string exe, Study study, Facts facts, bool full)
+    {
+        string choicesBefore = File.ReadAllText(study.ChoicesPath);
+        try
+        {
+            var c = Choices.Load(study.ChoicesPath);
+            c.Radiation = false;
+            string[] free = Choices.Faces.Where(f => c.ConditionOf(f) == "open").ToArray();
+            string vf = free[0], mf = free[1];
+            c.Boundaries[vf] = new BoundaryChoice { Type = "inlet", VelocityMPerS = 0.5, TDegC = 20, Note = "a fan's outlet" };
+            c.Boundaries[mf] = new BoundaryChoice { Type = "inlet", MassFlowKgPerS = 0.002 };
+            c.Save(study.ChoicesPath);
+            var back = Choices.Load(study.ChoicesPath);
+            string json = File.ReadAllText(study.ChoicesPath);
+            Expect(back.ToJson() == c.ToJson() && back.Boundaries[vf].VelocityMPerS == 0.5 && back.Boundaries[mf].MassFlowKgPerS == 0.002
+                   && back.Boundaries[mf].TDegC == null && json.Contains("\"type\": \"inlet\"") && json.Contains("\"velocity_m_per_s\": 0.5")
+                   && json.Contains("\"mass_flow_kg_per_s\": 0.002"),
+                   "choices: an inlet velocity and an inlet mass flow read back as written");
+            string bad = Path.Combine(Path.GetTempPath(), "foamtools-check-inlet.choices.json");
+            File.WriteAllText(bad, json.Replace("\"velocity_m_per_s\": 0.5", "\"velocity_m_per_s\": 0"));
+            Expect(!Choices.Load(bad).Boundaries.ContainsKey(vf), "choices: an inlet without a flow is dropped");
+
+            int code = RunSync(exe, study.Apply(), study.Folder);
+            string yaml = File.ReadAllText(study.Config);
+            string v = Choices.WallName(vf).Replace("wall_", "inlet_"), m = Choices.WallName(mf).Replace("wall_", "inlet_");
+            bool vHit = yaml.Contains($"\n  {v}:   # chosen: air blown in, 0.5 m/s at 20 degC (a fan's outlet)\n    where: {{ domain: {vf} }}\n"
+                                      + "    condition: { type: velocity_inlet, speed_m_per_s: 0.5, T_degC: 20 }\n");
+            bool mHit = yaml.Contains($"\n  {m}:   # chosen: air blown in, 0.002 kg/s at {c.AmbientDegC.ToString("0.#####", CultureInfo.InvariantCulture)} degC\n    where: {{ domain: {mf} }}\n"
+                                      + $"    condition: {{ type: mass_flow_inlet, mass_flow_kg_per_s: 0.002, T_degC: {c.AmbientDegC.ToString("0.#####", CultureInfo.InvariantCulture)} }}\n");
+            Expect(code == 0 && vHit && mHit, $"config: {vf} a velocity inlet at 20 degC, {mf} a mass-flow inlet at ambient");
+            Expect(!System.Text.RegularExpressions.Regex.IsMatch(yaml, @"open_faces:\s*\n\s*where: \{ domain: \[[^\]]*" + System.Text.RegularExpressions.Regex.Escape(vf)),
+                   "config: the inlet faces are out of open_faces");
+            if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with two inlets");
+
+            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.Domain && i.Group);
+            var item = group.Children.Single(i => i.Key == vf);
+            Expect(item.Text == $"{Choices.FaceText(vf)}: inlet velocity 0.5 m/s, 20 °C" && item.Tip.StartsWith("Air blown in") && item.CanDelete && !item.Todo,
+                   "tree: the inlet face by its velocity and temperature: " + item.Text);
+            Expect(DomainPage.Kinds[5].StartsWith("Inlet Velocity") && DomainPage.Kinds[6].StartsWith("Inlet Mass Flow") && DomainView.Look("inlet")[1] > 0.7,
+                   "domain: the page's Inlet Velocity and Inlet Mass Flow kinds, drawn green");
+            var fresh = Choices.Load(study.ChoicesPath);
+            Expect(Outline.Delete(item, fresh) && !fresh.Boundaries.ContainsKey(vf), "tree: Delete makes the inlet face open again");
+            var rad = Choices.Load(study.ChoicesPath);
+            rad.Radiation = true;
+            rad.Save(study.ChoicesPath);
+            Expect(RunSync(exe, study.Apply(), study.Folder) != 0, "import: inlets with radiation are refused");
+        }
+        finally
+        {
             File.WriteAllText(study.ChoicesPath, choicesBefore);
             RunSync(exe, study.Apply(), study.Folder);
         }
