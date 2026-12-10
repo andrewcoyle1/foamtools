@@ -367,8 +367,24 @@ class Convective(Strict):
         return normalise_temperature(data, "T_ambient", required=True)
 
 
+class PerforatedPlate(Strict):
+    """Flow Simulation's Perforated Plate (help "Perforated Plates", t/6g.html, and
+    "Perforated Plate's Properties", t/2s.html): an infinitely thin plate with holes on an
+    open face or a fan, its resistance a loss coefficient that "regards to the resistance of
+    the perforated plate to incoming flow" (its Complex holes): dp = zeta rho U^2 / 2 for
+    the velocity U through the face. Its Round, Rectangular and Regular Polygon holes work
+    the resistance out from the free area ratio and a Reynolds number by a relation the help
+    doesn't give: not built. cht-steady 0.25.0."""
+
+    loss_coefficient: PositiveFloat
+
+    def zeta(self) -> float:
+        return self.loss_coefficient
+
+
 class Open(Strict):
     type: Literal["open"]
+    perforated_plate: PerforatedPlate | None = None  # 0.25.0
 
 
 class VelocityInlet(Strict):
@@ -406,6 +422,7 @@ class FanInlet(Strict):
     increase). In a 2D case, the flow through the slab's depth. 0.24.0."""
 
     type: Literal["fan_inlet"]
+    perforated_plate: PerforatedPlate | None = None  # 0.25.0
     # (volume flow m3/s, total pressure rise Pa): from no flow, flows rising, the rise
     # not rising
     curve_m3_per_s_Pa: list[tuple[NonNegativeFloat, NonNegativeFloat]]

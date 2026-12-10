@@ -14,7 +14,7 @@ with a message, what it can't build yet:
 | blocks mode; stl mode with one outside fluid region, STL solids, STL surfaces, 2D slabs | more than one fluid in stl mode that isn't `sealed` |
 | solids, laminar buoyant air (`flow: laminar`) | `flow: k_omega_sst` |
 | radiation from solid walls to ambient (`convective` with `emissivity`); radiation through fluids (`physics.radiation.model: fvDOM`; 0.12.0) | `viewFactor`; `environment_T` other than ambient |
-| `adiabatic`, `fixed_temperature`, `heat_flux`, `convective`, `wall`, `empty`, `open` (fluids; 0.9.0), `velocity_inlet` and `mass_flow_inlet` (fluids; 0.23.0), `fan_inlet` (fluids; 0.24.0) | `open` and inlets on STL surfaces; inlets and fans with radiation in the air; outlet and internal fans; `k_omega_sst` |
+| `adiabatic`, `fixed_temperature`, `heat_flux`, `convective`, `wall`, `empty`, `open` (fluids; 0.9.0), `velocity_inlet` and `mass_flow_inlet` (fluids; 0.23.0), `fan_inlet` (fluids; 0.24.0); `perforated_plate` on `open` and `fan_inlet` (0.25.0) | `open` and inlets on STL surfaces; inlets and fans with radiation in the air; outlet and internal fans; `k_omega_sst` |
 | isotropic conductivity; orthotropic `k_W_per_mK: [kx, ky, kz]` along x, y, z (0.15.0; the solid may not own a heat-carrying boundary, and two may not touch) | `axes` other than `global` |
 | serial and parallel solving (`run.parallel`) | parallel meshing |
 | contact resistance between solids, blocks and stl mode | |
@@ -309,6 +309,7 @@ Conditions (`cht-steady`; see the table at the top for what's built):
 | `velocity_inlet` | fluid face (blocks region face, stl domain face); 0.23.0 | air blown in normal to the face: `speed_m_per_s`, `T_K`/`T_degC` (Flow Simulation's Inlet Velocity). Needs an `open` boundary for the air to leave by (Flow Simulation's Environment Pressure); not with radiation yet. On a solid's piece of an stl domain face: adiabatic. Reports `m_<name>`, `H_<name>` as `open` does, and `p_<name>` (Pa), the face's mean gauge pressure |
 | `mass_flow_inlet` | as `velocity_inlet`; 0.23.0 | `mass_flow_kg_per_s` through the whole face (in a 2D case, through the slab's depth), `T_K`/`T_degC` (Flow Simulation's Inlet Mass Flow) |
 | `fan_inlet` | as `velocity_inlet`; 0.24.0 | an external inlet fan drawing still ambient air in (Flow Simulation's External Inlet Fan): `curve_m3_per_s_Pa`, `[[Q, dp], ...]` volume flow (m³/s; in a 2D case through the slab's depth) against total pressure rise over the environment (Pa), from Q 0 with dp > 0, flows rising, dp not rising, linear between. Reports as `velocity_inlet` |
+| `perforated_plate` | a key of `open` and `fan_inlet`; 0.25.0 | `{ loss_coefficient: K }`: a perforated plate on the face (Flow Simulation's Perforated Plate, Complex holes), Δp = K ρU²/2 for the velocity through it, face by face, either way; built as a porous baffle one cell inside the face. A free area ratio (Flow Simulation's Round, Rectangular, Polygon holes) isn't taken: its relation isn't published |
 | `wall` | fluid domain face | no-slip; adiabatic unless a temperature is given (`T_K`/`T_degC`); `emissivity` (required with radiation; an adiabatic wall then gives back by conduction what it absorbs, 0.13.0) |
 | `empty` | blocks faces; stl domain faces of a one-cell-thick axis | makes the case 1D/2D |
 

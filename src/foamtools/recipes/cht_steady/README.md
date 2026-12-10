@@ -20,7 +20,7 @@ surfaces, open faces black; 0.12.0, verified on radiating_gap). In stl mode, flu
 enclosed by STL bodies (`sealed: true`) are solved beside the outside air (0.14.0,
 verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 
-## Scope of version 0.23
+## Scope of version 0.25
 
 | Supported | Not yet (rejected at build time with a message) |
 |---|---|
@@ -42,7 +42,7 @@ verified on sealed_cavity), e.g. an enclosure's internal air as a real fluid.
 | Stopping once outputs settle (`system/settle`, watched by `foam-remote.sh`) | |
 | Mesh refinement for studies (`mesh.refinement_offset`, `refinement_ratio`): blocks cell counts and the stl background cell, one-cell axes kept | |
 | Boundaries: adiabatic, fixed temperature, heat flux, convective (h, T_ambient, optional emissivity to ambient), empty; on fluids `wall` (no-slip, optional T) and `open` (still ambient air, in and out; blocks region faces and stl domain faces) | `open` on STL surfaces; fans with a fan curve |
-| Forced inflow (0.23.0): `velocity_inlet` (surfaceNormalFixedValue) and `mass_flow_inlet` (flowRateInletVelocity massFlowRate) on fluid faces, beside an `open` face the air leaves by; external inlet fans with a fan curve (0.24.0, `fan_inlet`: fanPressure); `p_<inlet>` reported | Inlets with radiation in the air; inlets on STL surfaces |
+| Forced inflow (0.23.0): `velocity_inlet` (surfaceNormalFixedValue) and `mass_flow_inlet` (flowRateInletVelocity massFlowRate) on fluid faces, beside an `open` face the air leaves by; external inlet fans with a fan curve (0.24.0, `fan_inlet`: fanPressure); `p_<inlet>` reported; perforated plates on open faces and fans (0.25.0: a porous baffle one cell inside) | Inlets with radiation in the air; inlets on STL surfaces |
 
 ## Where it comes from
 
@@ -323,6 +323,40 @@ Verified on `fan_channel`. Not checked against v2512; in particular the inline `
 form of `fanCurve` (v2412 reads a `Function1` there: `table` with `values` is its inline
 form, read by this run).
 
+**Perforated plates (0.25.0).** `perforated_plate: { loss_coefficient: K }` on an `open` or
+`fan_inlet` condition is Flow Simulation's Perforated Plate (help "Perforated Plates",
+`t/6g.html`: "an integral model of a thin plate (modeled as infinitely thin)", on
+Environment Pressure openings or fans only; "Perforated Plate's Properties", `t/2s.html`)
+with Complex holes: its Loss coefficient "regards to the resistance of the perforated plate
+to incoming flow", so Δp = K ρ U²/2 for the velocity U through the face. Its Round,
+Rectangular and Regular Polygon holes work the loss out from the free area ratio and a
+Reynolds number by a relation the help doesn't give: not built (give K).
+
+Built as a porous baffle one cell (the region's block cell; in stl mode the background cell)
+inside each face of the boundary, across the whole face, in the region whose face it is (stl
+mode: the outside air):
+
+| Piece | Entries | From |
+|---|---|---|
+| system/<fluid>/createBafflesDict | `internalFacesOnly true`; per plate `type searchableSurface; surface plate; origin; span` (span 0 along the face's normal), `patches { master { name <b>_plate_<face>_half0; type cyclic; neighbourPatch ...; patchFields { p_rgh {...} } } slave {...} }` | multiphase/interFoam/RAS/damBreakPorousBaffle/system/createBafflesDict |
+| p_rgh on both halves | `porousBafflePressure`, `patchType cyclic`, `D 0`, `I K`, `length 1`, `uniformJump false`, `jump uniform 0`, `value uniform 0` | damBreakPorousBaffle (and damBreakLeakage/0.orig/p_rgh); entries and their meaning in v2412's porousBafflePressureFvPatchField.H |
+| Allrun | `createBaffles -region <fluid> -overwrite` once the region's mesh and 0/ exist; stops if a plate has no faces | damBreakPorousBaffle/Allrun; `-region` as basic/chtMultiRegionFoam/2DImplicitCyclic (system/rightFluid/createBafflesDict) |
+
+v2412's `porousBafflePressureFvPatchField.C`: the jump is −sign(Un)(D ν + I |Un|/2) |Un|
+length, times ρ for a pressure in Pa, face by face with `uniformJump false`; Un from the
+mass flux over ρ. So the plate drops K ρ Un²/2 for flow either way through it, and the
+other fields see a plain cyclic. createBaffles warns "Setting field on boundary faces to
+zero": the new faces' values, which a cyclic works out itself.
+
+Tried first: one cell layer of explicit porosity at the face (fvOptions
+`explicitPorositySource`, DarcyForchheimer f = K/t along the normal). perforated_column's
+first run: the face fluxes right, but the cell-centred velocity in and before that cell
+swung by up to 8 % (the flux interpolation across a jump in the resistance), and the drop
+came out 22 % low. A baffle's jump is in the face flux itself: exact on that column.
+
+Not checked against v2512. With radiation in the air the baffle is transparent (a cyclic
+for the rays too).
+
 ## Outputs
 
 Every case reports, through function objects in `system/controlDict`:
@@ -548,6 +582,7 @@ with a cell field, every `solverFreq` iterations.
 | `forced_channel` | velocity inlet (0.23.0): air blown at 0.05 m/s into a heated 2D channel (5 mm x 1 m, plates 310 K, Re_Dh 32) and out through an open face, no gravity; `p_inlet` (exact: plane Poiseuille + Chen's entrance K) | **verified** 10 Dec 2026 (0.23.0, local v2412): m −2.6e-13 kg/s (tolerance 2.9e-10), Δp −0.34 % (1 %), Q carried −2.8e-9 W (2.9e-6 W), balance 5.1e-6. Mac (v2512) not yet. |
 | `forced_channel_mass` | mass-flow inlet (0.23.0): forced_channel at 2e-7 kg/s, plates 320 K (Re_Dh 22) | **verified** 10 Dec 2026 (0.23.0, local v2412): m exact (2e-10), Δp −0.33 % (1 %), Q carried −1.3e-10 W (4e-6 W), balance 4.9e-6. Mac (v2512) not yet. |
 | `fan_channel` | external inlet fan (0.24.0): forced_channel's inlet a fan drawing ambient air in along a 3-point curve (0.9 Pa at no flow); the flow where the curve meets the channel | **verified** 10 Dec 2026 (0.24.0, local v2412): m +0.20 % (tolerance 1 %), Δp −0.26 % (1 %), Q carried +0.20 % (1 %), balance 8.2e-5. Mac (v2512) not yet. |
+| `perforated_column` | perforated plate (0.25.0): air blown along a 1D column (2 m/s) out through an open face behind a plate of loss coefficient 2.5; Δp = 2.5 ρU²/2 exactly | **verified** 10 Dec 2026 (0.25.0, local v2412): Δp −5.0e-6 Pa (tolerance 5.6e-4 Pa), m −2.0e-12 kg/s (2.25e-10), balance 1.2e-9. The plate as one cell of explicit porosity (first run): −22 %, NOT VERIFIED (section Inlets). Mac (v2512) not yet. |
 | `heated_cavity_gci` | mesh study, blocks mode: `heated_cavity` at 40², 60², 90²; GCI against Hortmann et al. 1990 (Nu 2.2448) | **accepted** (0.8.0, local v2412 and Mac v2512): p = 1.98, Nu_ext 2.24517 (+0.016 %), GCI 0.136 % |
 
 **0.8.0 rerun** (7 Dec 2026, local v2412; fluid solver tolerances changed, solid-only
@@ -561,6 +596,12 @@ both studies identical to local in every printed digit; heated_cavity differs in
 2.24831), and buoyant_annulus in the 7th (K_eq_outer 1.97968145 against 1.97968173:
 4 MPI processes, Open MPI on the Mac and MPICH locally).
 ## Changelog
+
+- 0.25.0 (10 Dec 2026): perforated plates on `open` and `fan_inlet` faces (section
+  Inlets): a porous baffle (createBaffles, porousBafflePressure) one cell inside the face.
+  New problem `perforated_column`. Other cases identical to 0.24.0 apart from the version
+  (no existing case has a plate); their foamtools.json lists `perforated_plate: null` on
+  open boundaries.
 
 - 0.24.0 (10 Dec 2026): external inlet fans: `fan_inlet` with a fan curve (section
   Inlets): fanPressure on p_rgh. New problem `fan_channel`. Other cases identical to

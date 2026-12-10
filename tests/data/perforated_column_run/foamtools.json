@@ -1,0 +1,147 @@
+{
+  "config": {
+    "boundaries": {
+      "inlet": {
+        "condition": {
+          "T_K": 310.0,
+          "speed_m_per_s": 2.0,
+          "type": "velocity_inlet"
+        },
+        "where": {
+          "face": [
+            "y-"
+          ],
+          "region": "column"
+        }
+      },
+      "outlet": {
+        "condition": {
+          "perforated_plate": {
+            "loss_coefficient": 2.5
+          },
+          "type": "open"
+        },
+        "where": {
+          "face": [
+            "y+"
+          ],
+          "region": "column"
+        }
+      },
+      "sides": {
+        "condition": {
+          "type": "empty"
+        },
+        "where": {
+          "face": [
+            "x-",
+            "x+",
+            "z-",
+            "z+"
+          ],
+          "region": "column"
+        }
+      }
+    },
+    "description": "A 1D column of air 1 m long, blown in at 2 m/s, out through an open face with a perforated plate of loss coefficient 2.5: the drop is 2.5 rho U^2 / 2 exactly.\n",
+    "foamtools": 1,
+    "geometry": {
+      "mode": "blocks"
+    },
+    "interfaces": [],
+    "materials": {
+      "air_benchmark": {
+        "Pr": 0.71,
+        "cp_J_per_kgK": 1007.0,
+        "model": "ideal_gas",
+        "molar_mass_kg_per_kmol": 28.96,
+        "mu_Pa_s": 1.8e-05,
+        "note": "",
+        "phase": "gas"
+      }
+    },
+    "mesh": {
+      "background_cell_size_m": null,
+      "max_cells": null,
+      "refinement_offset": 0,
+      "refinement_ratio": null
+    },
+    "name": "perforated_column",
+    "physics": {
+      "ambient": {
+        "T_K": 310.0,
+        "p_Pa": 100000.0
+      },
+      "flow": "laminar",
+      "gravity_m_per_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "radiation": {
+        "environment_T_K": null,
+        "model": "off",
+        "n_phi": null,
+        "n_theta": null,
+        "solver_freq": null
+      }
+    },
+    "plots": null,
+    "recipe": "cht-steady",
+    "regions": {
+      "column": {
+        "box_m": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.001,
+            1.0,
+            0.001
+          ]
+        ],
+        "cells": [
+          1,
+          200,
+          1
+        ],
+        "emissivity": null,
+        "faces": null,
+        "heat_sources": [],
+        "material": "air_benchmark",
+        "mesh": null,
+        "point_inside_m": null,
+        "sealed": null,
+        "stl": null,
+        "two_resistor": null,
+        "type": "fluid"
+      }
+    },
+    "run": {
+      "convergence": {
+        "energy_balance_rel": 0.005,
+        "residual": 1e-08,
+        "stop_when_settled": null
+      },
+      "iterations": 3000,
+      "parallel": null,
+      "transient": null,
+      "write_interval": 500
+    }
+  },
+  "config_hash": "8eeeef08d32ba673f51b25d08386adb63fbf3dbec3bb8ffdf09a372e293bc211",
+  "foamtools_version": "0.2.0",
+  "git": {
+    "commit": null,
+    "dirty": null
+  },
+  "openfoam_target": "ESI v2512",
+  "recipe": {
+    "base_tutorial": "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet",
+    "name": "cht-steady",
+    "solver": "chtMultiRegionSimpleFoam",
+    "version": "0.25.0"
+  }
+}

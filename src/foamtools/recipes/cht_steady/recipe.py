@@ -23,7 +23,7 @@ from foamlib import DimensionSet
 
 from foamtools.config.schema import FLOWS, SurfaceFaces
 from foamtools.recipes.base import Output, Recipe, RecipeError, register
-from foamtools.recipes.cht_steady import radiation, stl_mesh, template
+from foamtools.recipes.cht_steady import plates, radiation, stl_mesh, template
 from foamtools.recipes.cht_steady.blocks import block_mesh_dict
 from foamtools.recipes.cht_steady.fields import (
     fluid_thermo,
@@ -53,6 +53,7 @@ from foamtools.recipes.cht_steady.scripts import (
     OPEN_PRESSURE,
     ORTHO_TOUCHES_NONE,
     OUTSIDE_TOUCHES_SOME,
+    PLATE_BAFFLES,
     RESET_STOP,
     SEALED_TOUCHES_NONE,
     SOLVE_PARALLEL,
@@ -75,7 +76,7 @@ from foamtools.recipes.cht_steady.topology import (
 @register
 class ChtSteady(Recipe):
     name = "cht-steady"
-    version = "0.24.0"
+    version = "0.25.0"
     solver = "chtMultiRegionSimpleFoam"
     transient_solver = "chtMultiRegionFoam"  # run.transient
     base_tutorial = "heatTransfer/chtMultiRegionSimpleFoam/cpuCabinet"
@@ -115,6 +116,7 @@ class ChtSteady(Recipe):
             if cfg.physics.flow != "laminar":
                 problems.append("physics.flow: only laminar flow is supported yet")
             problems += radiation.problems(cfg)
+        problems += plates.problems(cfg)  # 0.25.0
         for bname, b in cfg.boundaries.items():
             if b.condition.type == "open" and isinstance(b.where, SurfaceFaces):
                 problems.append(
@@ -300,6 +302,9 @@ class ChtSteady(Recipe):
             sets = stl_mesh.source_set_dict(cfg, name) if not cfg.blocks else None
             if sets is not None:
                 write(case_dir / "system" / name / "topoSetDict", sets)
+            baffles = plates.baffles_dict(cfg, name)  # 0.25.0: perforated plates
+            if baffles is not None:
+                write(case_dir / "system" / name / "createBafflesDict", baffles)
             write_fields(cfg, case_dir, name, nbrs, T0)
 
         features = ""
@@ -327,6 +332,12 @@ class ChtSteady(Recipe):
             mesh += "".join(f"\n{FACE_SOURCE.format(region=r)}" for r in sourced)
         else:
             mesh = MESH_SINGLE.format(region=single) if single else MESH_MULTI
+        # 0.25.0: perforated plates, as porous baffles
+        for r in regions:
+            names = [p[0] for p in plates.plates(cfg) if p[1] == r]
+            if names:
+                halves = " ".join(f"{n}_half0" for n in names)
+                mesh += "\n" + PLATE_BAFFLES.format(region=r, patches=halves)
         start = ""
         source = cfg.run.transient.start_from if cfg.run.transient is not None else None
         if source is not None:

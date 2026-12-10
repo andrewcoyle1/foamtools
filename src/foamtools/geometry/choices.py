@@ -212,7 +212,8 @@ class BoundaryChoice(_Strict):
     (cht-steady 0.23.0) an inlet blowing air in at a speed or a mass flow (Flow
     Simulation's Inlet Velocity / Inlet Mass Flow) and T_degC (None: ambient), or (0.24.0)
     an external inlet fan drawing ambient air in along a fan curve (Flow Simulation's
-    External Inlet Fan)."""
+    External Inlet Fan). An open face or a fan may carry a perforated plate (0.25.0; Flow
+    Simulation's Perforated Plate with Complex holes): its loss coefficient."""
 
     type: Literal["open", "wall", "inlet", "fan"]
     T_degC: float | None = None  # wall: None is adiabatic; inlet: None is ambient
@@ -224,6 +225,8 @@ class BoundaryChoice(_Strict):
     # wall: a heat transfer coefficient to an outside fluid at T_degC (Flow Simulation's
     # outer wall; cht-steady 0.22.0's convective domain face)
     h_W_per_m2K: Positive | None = None
+    # open or fan: a perforated plate's loss coefficient, dp = K rho U^2 / 2 (0.25.0)
+    perforated_loss_coefficient: Positive | None = None
     note: str = ""
 
     @model_validator(mode="after")
@@ -249,6 +252,8 @@ class BoundaryChoice(_Strict):
                 raise ValueError("a fan takes no T_degC or emissivity (it draws ambient air in)")
         elif self.curve_m3_per_s_Pa is not None:
             raise ValueError("curve_m3_per_s_Pa is for a fan")
+        if self.perforated_loss_coefficient is not None and self.type not in ("open", "fan"):
+            raise ValueError("perforated_loss_coefficient is for an open face or a fan")
         if self.h_W_per_m2K is not None and self.T_degC is None:
             raise ValueError("h_W_per_m2K needs T_degC, the outside fluid's temperature")
         if self.T_degC is not None and self.T_degC <= -273.15:

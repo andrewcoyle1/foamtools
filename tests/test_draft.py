@@ -1026,3 +1026,42 @@ def test_choices_bad_inlets_are_rejected(change, message):
 
     with pytest.raises(ValueError, match=message):
         Choices.model_validate({**FULL, "radiation": True, **change})
+
+
+def test_choices_perforated_plates_on_open_faces_and_fans(tmp_path):
+    """cht-steady 0.25.0: Flow Simulation's Perforated Plate (Complex holes, a loss
+    coefficient) on an open face and on a fan; the other open faces stay together."""
+    chosen = {
+        **FULL,
+        "radiation": False,
+        "mounting": None,
+        "boundaries": {
+            "y+": {"type": "open", "perforated_loss_coefficient": 3.2, "note": "vent"},
+            "y-": {"type": "fan", "curve_m3_per_s_Pa": [[0, 30], [0.02, 0]],
+                   "perforated_loss_coefficient": 1.5},
+        },
+    }  # fmt: skip
+    config, output = import_with(tmp_path, chosen)
+    assert "0 TODO" in output, output
+    text = config.read_text(encoding="utf-8")
+    assert "open, behind a perforated plate (vent)" in text
+    raw = yaml.safe_load(text)
+    assert raw["boundaries"]["open_y_plus"] == {
+        "where": {"domain": "y+"},
+        "condition": {"type": "open", "perforated_plate": {"loss_coefficient": 3.2}},
+    }
+    assert raw["boundaries"]["fan_y_minus"]["condition"] == {
+        "type": "fan_inlet",
+        "curve_m3_per_s_Pa": [[0, 30], [0.02, 0]],
+        "perforated_plate": {"loss_coefficient": 1.5},
+    }
+    assert "y+" not in raw["boundaries"]["open_faces"]["where"]["domain"]
+
+
+def test_choices_plate_on_a_wall_is_rejected():
+    from foamtools.geometry.choices import Choices
+
+    with pytest.raises(ValueError, match="for an open face or a fan"):
+        Choices.model_validate(
+            {**FULL, "boundaries": {"x+": {"type": "wall", "perforated_loss_coefficient": 2}}}
+        )

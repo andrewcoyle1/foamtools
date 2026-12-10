@@ -423,6 +423,7 @@ namespace Foamtools.SolidWorksAddin
         public double? VelocityMPerS;   // inlet (0.15.0): normal to the face, into the domain
         public double? MassFlowKgPerS;  // inlet: through the whole face; one of the two
         public List<double[]> Curve;    // fan (0.16.0): (volume flow m³/s, total pressure rise Pa) points
+        public double? PlateK;          // open or fan (0.17.0): a perforated plate's loss coefficient
         public string Note = "";
 
         internal static BoundaryChoice From(Dictionary<string, object> d)
@@ -449,6 +450,8 @@ namespace Foamtools.SolidWorksAddin
                 if (b.Curve == null) return null;
                 b.TDegC = b.Emissivity = null;
             }
+            b.PlateK = Choices.Num(d, "perforated_loss_coefficient");
+            if (!(b.PlateK > 0) || (t != "open" && t != "fan")) b.PlateK = null;
             return b;
         }
 
@@ -461,12 +464,15 @@ namespace Foamtools.SolidWorksAddin
             Choices.P("velocity_m_per_s", Type == "inlet" ? VelocityMPerS : null),
             Choices.P("mass_flow_kg_per_s", Type == "inlet" ? MassFlowKgPerS : null),
             Choices.P("curve_m3_per_s_Pa", Type == "fan" && Curve != null ? Curve.Select(p => (object)p.Cast<object>().ToList()).ToList() : null),
+            Choices.P("perforated_loss_coefficient", Type == "open" || Type == "fan" ? PlateK : null),
             Choices.P("note", Note.Length > 0 ? Note : null),
         };
 
         /// <summary>"open", "adiabatic wall", "wall at 30 °C", "outer wall, h 15 W/m²/K, 30 °C" or
         /// "inlet velocity 2 m/s, 25 °C".</summary>
-        public string Text => Type == "open" ? "open"
+        public string Text => Base + (PlateK is double k && (Type == "open" || Type == "fan") ? $", perforated plate K {Choices.F(k)}" : "");
+
+        string Base => Type == "open" ? "open"
             : Type == "fan" ? $"external inlet fan, {Choices.F(Curve?.First()[1] ?? 0)} Pa at no flow, free delivery {Curve?.Last()[0].ToString("G4", CultureInfo.InvariantCulture)} m³/s"
             : Type == "inlet" ? (VelocityMPerS is double v ? $"inlet velocity {Choices.F(v)} m/s" : $"inlet mass flow {Choices.F(MassFlowKgPerS ?? 0)} kg/s")
                 + (TDegC is double ti ? $", {Choices.F(ti)} °C" : "")

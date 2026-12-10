@@ -302,6 +302,7 @@ static class Program
         CheckOuterWalls(exe, study, facts, given != null);
         CheckInlets(exe, study, facts, given != null);
         CheckFans(exe, study, facts, given != null);
+        CheckPlates(exe, study, facts, given != null);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
         Application.EnableVisualStyles();
@@ -1584,6 +1585,61 @@ static class Program
                    "tree: the fan face by its curve's ends: " + item.Text);
             Expect(DomainPage.Kinds[7].StartsWith("External Inlet Fan") && DomainView.Look("fan")[2] > 0.7,
                    "domain: the page's External Inlet Fan kind, drawn violet");
+        }
+        finally
+        {
+            File.WriteAllText(study.ChoicesPath, choicesBefore);
+            RunSync(exe, study.Apply(), study.Folder);
+        }
+    }
+
+    /// <summary>Section 26 (0.17.0): Flow Simulation's Perforated Plate (Complex holes, a loss
+    /// coefficient) on an open face and on a fan: read back as written, rendered as
+    /// `perforated_plate` on the face's own boundary, shown in the tree, refused elsewhere.</summary>
+    static void CheckPlates(string exe, Study study, Facts facts, bool full)
+    {
+        string choicesBefore = File.ReadAllText(study.ChoicesPath);
+        try
+        {
+            var c = Choices.Load(study.ChoicesPath);
+            c.Radiation = false;
+            var open = Choices.Faces.Where(f => c.ConditionOf(f) == "open").ToList();
+            Expect(open.Count >= 3, "plates: three open faces to work with");
+            string fo = open[0], ff = open[1];
+            c.Boundaries[fo] = new BoundaryChoice { Type = "open", PlateK = 3.2, Note = "the vent" };
+            c.Boundaries[ff] = new BoundaryChoice { Type = "fan", Curve = FanCurve.Parse("0 30; 0.02 0", out string _), PlateK = 1.5 };
+            c.Save(study.ChoicesPath);
+            var back = Choices.Load(study.ChoicesPath);
+            string json = File.ReadAllText(study.ChoicesPath);
+            Expect(back.ToJson() == c.ToJson() && back.Boundaries[fo].PlateK == 3.2 && back.Boundaries[ff].PlateK == 1.5
+                   && json.Contains("\"perforated_loss_coefficient\": 3.2"),
+                   "choices: a plate's loss coefficient read back as written, on an open face and a fan");
+            string bad = Path.Combine(Path.GetTempPath(), "foamtools-check-plate.choices.json");
+            File.WriteAllText(bad, json.Replace("\"perforated_loss_coefficient\": 3.2", "\"perforated_loss_coefficient\": -1"));
+            Expect(Choices.Load(bad).Boundaries[fo].PlateK == null, "choices: a plate with a loss coefficient below 0 is dropped");
+            var walled = Choices.Load(study.ChoicesPath);
+            walled.Boundaries[open[2]] = new BoundaryChoice { Type = "wall", PlateK = 2 };
+            walled.Save(bad);
+            Expect(!File.ReadAllText(bad).Contains("\"perforated_loss_coefficient\": 2"), "choices: a wall writes no plate");
+
+            int code = RunSync(exe, study.Apply(), study.Folder);
+            string yaml = File.ReadAllText(study.Config);
+            string on = Choices.WallName(fo).Replace("wall_", "open_"), fn = Choices.WallName(ff).Replace("wall_", "fan_");
+            bool hitOpen = yaml.Contains($"\n  {on}:   # chosen: open, behind a perforated plate (the vent)\n    where: {{ domain: {fo} }}\n"
+                                         + "    condition: { type: open, perforated_plate: { loss_coefficient: 3.2 } }\n");
+            bool hitFan = yaml.Contains($"    where: {{ domain: {ff} }}\n"
+                                        + "    condition: { type: fan_inlet, curve_m3_per_s_Pa: [[0, 30], [0.02, 0]], perforated_plate: { loss_coefficient: 1.5 } }\n");
+            Expect(code == 0 && hitOpen && hitFan, $"config: {fo} open behind a plate as {on}, the fan on {ff} with its plate");
+            if (full) Expect(RunSync(exe, study.Check(), study.Folder) == 0, "foamtools check passes the config with plates");
+
+            var group = Outline.Build(back, facts).First(i => i.Kind == Item.What.Domain && i.Group);
+            var io = group.Children.Single(i => i.Key == fo);
+            var iff = group.Children.Single(i => i.Key == ff);
+            Expect(io.Text == $"{Choices.FaceText(fo)}: open, perforated plate K 3.2" && io.CanDelete
+                   && io.Tip.Contains("loss coefficient 3.2") && iff.Text.EndsWith(", perforated plate K 1.5"),
+                   "tree: the plates in the faces' items: " + io.Text);
+            Expect(Outline.Delete(io, back) && back.ConditionOf(fo) == "open" && !back.Boundaries.ContainsKey(fo),
+                   "tree: deleting the plate leaves the face plainly open");
         }
         finally
         {

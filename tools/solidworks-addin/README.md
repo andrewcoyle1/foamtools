@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.16.0)
+# foamtools add-in for SOLIDWORKS (0.17.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -44,7 +44,7 @@ deleted one goes to the Recycle Bin.
 | Study | shows the task pane |
 | Clone study | a copy of the active study's choices under a new name, made active |
 | General | gravity, ambient, radiation (and a default emissivity), the air inside (fluid, conducting solid, or left out), background cell, cell limit, iterations, processes, description |
-| Domain | the computational domain (automatic, or a box in mm) and each of its six faces: open (still ambient air; the default), a still wall where the domain is (adiabatic or at a temperature), an outer wall with a heat transfer coefficient to an external fluid (0.12.0, not with radiation yet; drawn teal), the mounting face (an adiabatic wall moved to the bodies, which stand on it), or an inlet (0.15.0; Flow Simulation's Flow Openings, Inlet Velocity in m/s normal to the face or Inlet Mass Flow in g/s through the whole face, at a temperature: its help "Create an Opening Condition", `UG_HTML/main/t/a7.html`; open faces are its Environment Pressure; not with radiation yet; drawn green; outputs `m_`, `H_`, `p_inlet_<face>`, the mean gauge pressure), or an External Inlet Fan (0.16.0; its help "Create a Fan", `t/98.html`, and "Define a Fan", `t/16.html`: a fan curve typed as `m³/s Pa; m³/s Pa; ...`, volume flow against total pressure rise from no flow; ambient air drawn in; drawn violet; rendered as `fan_<face>`); an emissivity for walls (0: the default). One face at least stays open, one at most is the mounting face. While the page is open the box is drawn in the model, each face a thin see-through slab: open blue, adiabatic wall grey, wall at a temperature orange, mounting face dark grey (temporary bodies: nothing is added to the part) |
+| Domain | the computational domain (automatic, or a box in mm) and each of its six faces: open (still ambient air; the default), a still wall where the domain is (adiabatic or at a temperature), an outer wall with a heat transfer coefficient to an external fluid (0.12.0, not with radiation yet; drawn teal), the mounting face (an adiabatic wall moved to the bodies, which stand on it), or an inlet (0.15.0; Flow Simulation's Flow Openings, Inlet Velocity in m/s normal to the face or Inlet Mass Flow in g/s through the whole face, at a temperature: its help "Create an Opening Condition", `UG_HTML/main/t/a7.html`; open faces are its Environment Pressure; not with radiation yet; drawn green; outputs `m_`, `H_`, `p_inlet_<face>`, the mean gauge pressure), or an External Inlet Fan (0.16.0; its help "Create a Fan", `t/98.html`, and "Define a Fan", `t/16.html`: a fan curve typed as `m³/s Pa; m³/s Pa; ...`, volume flow against total pressure rise from no flow; ambient air drawn in; drawn violet; rendered as `fan_<face>`); an open face or a fan may have a Perforated Plate (0.17.0; its help "Perforated Plates", `t/6g.html`, and "Perforated Plate's Properties", `t/2s.html`: Complex holes, a loss coefficient on the incoming flow, Δp = K ρU²/2; 0: none; the hole shapes worked out from a free area ratio aren't offered, their relation isn't in the help; an open face with a plate is rendered on its own, `open_<face>`; shown and deleted in the face's tree item); an emissivity for walls (0: the default). One face at least stays open, one at most is the mounting face. While the page is open the box is drawn in the model, each face a thin see-through slab: open blue, adiabatic wall grey, wall at a temperature orange, mounting face dark grey (temporary bodies: nothing is added to the part) |
 | Leave out | bodies not to model, picked in the model or the Solid Bodies folder |
 | Material | for the picked bodies: the CAD's, the library's, or a new one (k one value, or kx, ky, kz for a board) |
 | Heat source | power per body (W); ticks make the bodies' maximum and mean temperatures goals |
@@ -307,6 +307,8 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 26 (0.17.0): perforated plates on an open domain face and on a fan (radiation off, the choices put back after): the loss coefficients read back, one below 0 dropped, none written for a wall, the config's `open_<face>` and `fan_<face>` with `perforated_plate`, `foamtools check`, the tree's items, and deleting the plate leaving the face plainly open.
 
 Section 25 (0.16.0): an external inlet fan on an open domain face (radiation off, the
 choices put back after): fan curves parsed and each bad one named (one point, not from no

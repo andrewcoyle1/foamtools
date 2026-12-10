@@ -81,6 +81,18 @@ if grep -q "cellZoneSet .* now size 0$" log.topoSet.{region}; then
     echo "topoSet: a surface heat source of {region} found no cells beside its faces"; exit 1
 fi"""
 
+# Perforated plates (0.25.0): porous baffles (system/<region>/createBafflesDict), each
+# made of the faces one cell inside its open face. A plate with no faces would resist
+# nothing: stop instead.
+PLATE_BAFFLES = r"""runApplication -s {region} createBaffles -region {region} -overwrite || exit 1
+for p in {patches}; do
+    n=$(awk -v p="$p" '$1 == p {{ hit = 1; next }}
+        hit && $1 == "nFaces" {{ sub(";", "", $2); print $2; exit }}
+        hit && $1 == "}}" {{ exit }}' "constant/{region}/polyMesh/boundary")
+    [ "${{n:-0}}" -gt 0 ] || {{
+        echo "createBaffles: perforated plate $p of {region} has no faces"; exit 1; }}
+done"""
+
 CHECK_REGION_STL = """runApplication -s {region} checkMesh -region {region}
 mesh_ok log.checkMesh.{region} || {{ echo "checkMesh failed: {region}"; exit 1; }}"""
 

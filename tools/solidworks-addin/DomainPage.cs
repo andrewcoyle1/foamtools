@@ -17,7 +17,9 @@ namespace Foamtools.SolidWorksAddin
     /// the mounting face: an adiabatic wall moved to the bodies, which stand on it, or
     /// (0.15.0) an inlet: Flow Simulation's Flow Openings, Inlet Velocity and Inlet Mass
     /// Flow (installed help UG_HTML/main/t/a7.html; open is its Environment Pressure), or
-    /// (0.16.0) its External Inlet Fan with a fan curve (t/98.html, t/16.html). One
+    /// (0.16.0) its External Inlet Fan with a fan curve (t/98.html, t/16.html); an open
+    /// face or a fan may carry (0.17.0) a Perforated Plate with Complex holes, its loss
+    /// coefficient (t/6g.html, t/2s.html). One
     /// face at least stays open; one at most is the mounting face.
     /// </summary>
     [ComVisible(true)]
@@ -31,6 +33,7 @@ namespace Foamtools.SolidWorksAddin
         readonly IPropertyManagerPageNumberbox[] htc = new IPropertyManagerPageNumberbox[6];
         readonly IPropertyManagerPageNumberbox[] flow = new IPropertyManagerPageNumberbox[6];
         readonly IPropertyManagerPageTextbox[] curve = new IPropertyManagerPageTextbox[6];
+        readonly IPropertyManagerPageNumberbox[] plate = new IPropertyManagerPageNumberbox[6];
         readonly DomainView view;
 
         /// <summary>The conditions a face can take, in the combo's order.</summary>
@@ -77,6 +80,9 @@ namespace Foamtools.SolidWorksAddin
                 curve[k] = Text(g, 205 + 10 * k, "Fan curve (an external inlet fan): m³/s Pa; ...",
                                 "Volume flow rate and total pressure rise over the environment, from no flow, a point per semicolon (Flow Simulation's Total pressure increase)",
                                 b?.Curve != null ? FanCurve.Text(b.Curve) : "0 30; 0.01 20; 0.02 0");
+                plate[k] = Number(g, 206 + 10 * k, "Perforated plate: loss coefficient (an open face or a fan; 0: none)",
+                                  "Flow Simulation's Perforated Plate with Complex holes: the loss coefficient regards the plate's resistance to incoming flow, dp = K rho U²/2",
+                                  0, 1e6, b?.PlateK ?? 0, 0.5);
                 htc[k] = Number(g, 203 + 10 * k, "Heat transfer coefficient (W/m²/K; an outer wall)",
                                 "Q = h (T_f − T_w) A to the external fluid at the temperature above", 0, 1e6, b?.HWPerM2K ?? 10, 1);
                 eps[k] = Number(g, 202 + 10 * k, "Emissivity (a wall; 0: the default)", epsTip, 0, 1,
@@ -112,6 +118,8 @@ namespace Foamtools.SolidWorksAddin
         }
 
         int KindOf(int k) => Math.Max(0, (int)kind[k].CurrentSelection);
+
+        double? PlateOf(int k) => plate[k].Value > 0 ? (double?)plate[k].Value : null;
 
         void Draw()
         {
@@ -216,7 +224,12 @@ namespace Foamtools.SolidWorksAddin
                 else if (kinds[k] == 7)
                     c.Boundaries[f] = new BoundaryChoice
                     {
-                        Type = "fan", Curve = curves[k], Note = notes.TryGetValue(f, out string nf) ? nf : "",
+                        Type = "fan", Curve = curves[k], PlateK = PlateOf(k), Note = notes.TryGetValue(f, out string nf) ? nf : "",
+                    };
+                else if (kinds[k] == 0 && PlateOf(k) != null)  // open behind a perforated plate
+                    c.Boundaries[f] = new BoundaryChoice
+                    {
+                        Type = "open", PlateK = PlateOf(k), Note = notes.TryGetValue(f, out string no) ? no : "",
                     };
                 else if (kinds[k] >= 5)
                     c.Boundaries[f] = new BoundaryChoice

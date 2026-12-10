@@ -396,7 +396,7 @@ namespace Foamtools.SolidWorksAddin
                 string cond = c.ConditionOf(f);
                 c.Boundaries.TryGetValue(f, out BoundaryChoice b);
                 double? e = cond == "mounting" ? c.MountingEmissivity : b?.Emissivity;
-                string what = cond == "mounting" ? "mounting face" : b?.Text ?? "open";
+                string what = cond == "mounting" ? "mounting face" : b?.Text ?? "open";  // with a perforated plate
                 string tip = cond == "mounting" ? "Mounting face: a still, adiabatic wall moved to the bodies, which stand on it"
                     : cond == "open" ? "Open: still ambient air at the ambient temperature and pressure"
                     : cond == "inlet" ? $"Air blown in ({b.Text}); it leaves by the open faces"
@@ -404,11 +404,13 @@ namespace Foamtools.SolidWorksAddin
                     : $"A still wall where the domain is, {(b.TDegC is double t ? $"at {F(t)} °C" : "adiabatic")}";
                 if (cond != "open" && cond != "inlet" && cond != "fan" && c.Radiation)
                     tip += e is double ev ? $"; emissivity {F(ev)}" : c.DefaultEmissivity is double dv ? $"; emissivity {F(dv)} (the default)" : "; no emissivity (TODO)";
+                if (b?.PlateK is double pk && (cond == "open" || cond == "fan"))
+                    tip += $"; behind a perforated plate, loss coefficient {F(pk)} (dp = K rho U²/2)";
                 if (b != null && b.Note.Length > 0) tip += $" ({b.Note})";
                 group.Children.Add(new Item
                 {
                     Text = $"{Choices.FaceText(f)}: {what}", Tip = tip, Kind = Item.What.Domain, Key = f,
-                    CanDelete = cond != "open", Todo = cond != "open" && c.Radiation && e == null && c.DefaultEmissivity == null,
+                    CanDelete = cond != "open" || b?.PlateK != null, Todo = cond != "open" && c.Radiation && e == null && c.DefaultEmissivity == null,
                 });
             }
             group.Todo = group.Children.Any(x => x.Todo);

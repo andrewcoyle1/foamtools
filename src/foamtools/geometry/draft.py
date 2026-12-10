@@ -957,15 +957,30 @@ def render(
 
     g_text = "[" + ", ".join(_num(x) for x in g) + "]"
     every = ("x-", "x+", "y-", "y+", "z-", "z+")
-    faces = [f for f in every if c.domain_condition(f) == "open"]
+
+    def plate(f: str) -> float | None:  # a perforated plate's loss coefficient (0.25.0)
+        b = c.boundaries.get(f)
+        return None if b is None else b.perforated_loss_coefficient
+
+    opened = [f for f in every if c.domain_condition(f) == "open"]
+    faces = [f for f in opened if plate(f) is None]
     walls = [f for f in every if c.domain_condition(f) == "wall"]
-    out += [
-        "",
-        "boundaries:",
-        "  open_faces:",
-        f"    where: {{ domain: [{', '.join(faces)}] }}",
-        "    condition: { type: open }",
-    ]
+    out += ["", "boundaries:"]
+    if faces:
+        out += [
+            "  open_faces:",
+            f"    where: {{ domain: [{', '.join(faces)}] }}",
+            "    condition: { type: open }",
+        ]
+    for f in [f for f in opened if plate(f) is not None]:
+        b = c.boundaries[f]  # type: ignore[index]
+        out += [
+            f"  {wall_name(f, 'open')}:   # chosen: open, behind a perforated plate"
+            + (f" ({b.note})" if b.note else ""),
+            f"    where: {{ domain: {f} }}",
+            "    condition: { type: open, perforated_plate: "
+            f"{{ loss_coefficient: {_num(plate(f))} }} }}",
+        ]
     for f in walls:  # chosen per face: a still wall where the domain is
         b = c.boundaries[f]  # type: ignore[index]
         wall = "type: wall"
@@ -1009,7 +1024,13 @@ def render(
             f"  {wall_name(f, 'fan')}:   # chosen: an external inlet fan drawing ambient air in"
             + (f" ({b.note})" if b.note else ""),
             f"    where: {{ domain: {f} }}",
-            f"    condition: {{ type: fan_inlet, curve_m3_per_s_Pa: [{curve}] }}",
+            f"    condition: {{ type: fan_inlet, curve_m3_per_s_Pa: [{curve}]"
+            + (
+                f", perforated_plate: {{ loss_coefficient: {_num(plate(f))} }}"
+                if plate(f) is not None
+                else ""
+            )
+            + " }",
         ]
     if mount is None and not walls:
         out += [
