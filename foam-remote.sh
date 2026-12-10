@@ -318,8 +318,20 @@ dash_solver() {  # <log> <endTime> <"region target ...": residualControl; region
             f = s; sub(/,.*/, "", f)
             r = s; sub(/.*Initial residual = /, "", r); sub(/,.*/, "", r)
             n = s; sub(/.*No Iterations /, "", n)
+            z = (n + 0 == 0 && r + 0 > 0)
+            if (f ~ /^ILambda_/) {
+                # fvDOM: one field per ray (ILambda_<ray>_<band>), 60 in a 3D case: one
+                # column, the largest of the last sweep (ray 0 starts a sweep)
+                if (!((reg, f) in rayseen)) { rayseen[reg, f] = 1; nray[reg]++ }
+                first = (f ~ /^ILambda_0_/)
+                f = "ILambda*"
+                if (!(f in fcol)) { flds[++nf] = f; fcol[f] = 1 }
+                if (first || !((reg, f) in res) || r + 0 > res[reg, f]) res[reg, f] = r + 0
+                zero[reg, f] = first ? z : (zero[reg, f] || z)
+                next
+            }
             if (!(f in fcol)) { flds[++nf] = f; fcol[f] = 1 }
-            res[reg, f] = r + 0; zero[reg, f] = (n + 0 == 0 && r + 0 > 0)
+            res[reg, f] = r + 0; zero[reg, f] = z
             next
         }
         /^Min\/max T:/ { s = $0; sub(/^Min\/max T: */, "", s); split(s, a, " ");
@@ -371,6 +383,9 @@ dash_solver() {  # <log> <endTime> <"region target ...": residualControl; region
             }
             print "latest initial residuals" (plus ? "; + = at or below the residualControl target" : "") \
                 (star ? "; * = solver did 0 iterations" : "")
+            rays = ""
+            for (i = 1; i <= nr; i++) if (regs[i] in nray) rays = rays (rays == "" ? "" : ", ") nray[regs[i]] " in " regs[i]
+            if (rays != "") print "ILambda* = the largest over the radiation rays (" rays ")"
             if (ntg) print "(residualControl does not stop these runs; " \
                 (settle ? "the settle check below does)" : "they run to endTime)")
             print ""

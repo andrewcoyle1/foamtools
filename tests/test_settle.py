@@ -379,3 +379,45 @@ def test_watch_rate_is_by_wall_clock(tmp_path):
     r = _frame(tmp_path / "cases", "c")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "0.05 it/s" in r.stdout and "to endTime 5:00:00" in r.stdout, r.stdout
+
+
+@pytestmark_bash
+def test_watch_folds_radiation_rays_into_one_column(tmp_path):
+    # fvDOM solves one field per ray (ILambda_<ray>_<band>, 60 in a 3D enclosure): one
+    # column each made the table hundreds of characters wide (10 Dec 2026). One column,
+    # the largest residual of the last sweep (ray 0 starts a sweep).
+    case = tmp_path / "cases" / "c"
+    (case / "system").mkdir(parents=True)
+    (case / "system/controlDict").write_text(
+        "application chtMultiRegionSimpleFoam;\nendTime 100;\n", newline="\n"
+    )
+
+    def ray(i, r, n=5):
+        return (
+            f"GAMG:  Solving for ILambda_{i}_0, Initial residual = {r}, "
+            f"Final residual = 1e-10, No Iterations {n}\n"
+        )
+
+    log = (
+        "Time = 10\n\nSolving for fluid region air\n"
+        "DILUPBiCGStab:  Solving for h, Initial residual = 0.001, Final residual = 1e-06, "
+        "No Iterations 3\n"
+        + ray(0, 0.5)
+        + ray(1, 0.9)
+        + ray(2, 0.7)  # an older sweep: not shown
+        + ray(0, 0.002)
+        + ray(1, 0.004)
+        + ray(2, 0.003, n=0)  # the last sweep: largest 4e-3, a ray that did 0 iterations
+        + "Min/max T:300 310\nExecutionTime = 2.5 s  ClockTime = 3 s\n"
+    )
+    (case / "log.chtMultiRegionSimpleFoam").write_text(log, newline="\n")
+    (case / "log.remote").write_text("", newline="\n")
+    r = _frame(tmp_path / "cases", "c")
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    header = next(line for line in out.splitlines() if line.startswith("region"))
+    assert "ILambda*" in header, header
+    assert "ILambda_" not in out, out
+    row = next(line for line in out.splitlines() if line.startswith("air"))
+    assert "4.00e-03*" in row and "9.00e-01" not in row, row
+    assert "ILambda* = the largest over the radiation rays (3 in air)" in out, out
