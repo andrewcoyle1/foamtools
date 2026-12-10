@@ -441,7 +441,16 @@ namespace Foamtools.SolidWorksAddin
             pane?.OpenWhatIf(s, all.Count > 0 ? all[all.Count - 1].Slug : null);
         });
 
+        /// <summary>The active study's Goal Optimization: the last one there is, else a new one (more: the study tree).</summary>
+        public void CmdGoalOptimization() => OnActive((d, s) =>
+        {
+            var all = GoalOptimization.All(s);
+            pane?.OpenGoalOptimization(s, all.Count > 0 ? all[all.Count - 1].Slug : null);
+        });
+
         public void CmdCompare() => OnActive((d, s) => pane?.OpenCompare(s));
+
+        public void OpenGoalOptimization(object doc, Study study, string slug) => pane?.OpenGoalOptimization(study, slug);
 
         public void OpenWhatIf(object doc, Study study, string slug) => pane?.OpenWhatIf(study, slug);
 

@@ -15,7 +15,7 @@ namespace Foamtools.SolidWorksAddin
     /// </summary>
     public sealed class Item
     {
-        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor, OuterWall }
+        public enum What { Info, General, Domain, LeaveOut, Material, HeatSource, SurfaceSource, Emissivity, Contact, MeshLevel, SurfaceGoal, Goals, Study, WhatIf, TwoResistor, OuterWall, GoalOpt }
 
         public string Text;
         public string Tip;            // the node's tooltip (null: Text): what a setting is applied to,
@@ -254,6 +254,41 @@ namespace Foamtools.SolidWorksAddin
                     Text = (on ? "▶ " : "") + s.Title() + $" ({state})",
                     Kind = Item.What.Study, Key = s.Variant ?? "", CanDelete = s.Variant != null,
                 });
+            }
+            return group;
+        }
+
+        /// <summary>The study's Goal Optimizations (Flow Simulation's Parametric Studies in Goal
+        /// Optimization mode): each with its definition and calculations. A double click opens
+        /// its window; on the group, a new one.</summary>
+        public static Item GoalOptimizations(Study s)
+        {
+            var all = GoalOptimization.All(s);
+            var group = new Item { Text = $"Goal Optimizations ({all.Count})", Kind = Item.What.GoalOpt, Group = true, Tip = "Double click: a new Goal Optimization of this study" };
+            Choices c = null;
+            try { c = s.LoadChoices(); } catch (Exception) { /* units left out */ }
+            foreach (GoalOptimization g in all)
+            {
+                var d = g.Decide();
+                string state = d.Solved ? "solved" : d.Stop != null ? "stopped" : d.Waiting ? "running" : g.Calculations.Count > 0 ? "to go on" : "not run";
+                var item = new Item
+                {
+                    Text = $"{g.Name} ({g.Calculations.Count} calculation{(g.Calculations.Count == 1 ? "" : "s")}, {state})",
+                    Tip = $"{g.Name}: {(d.Stop ?? "")}; double click opens it",
+                    Kind = Item.What.GoalOpt, Key = g.Slug, CanDelete = true,
+                };
+                item.Children.Add(new Item { Text = g.Text(c), Kind = Item.What.GoalOpt, Key = g.Slug });
+                for (int i = 0; i < g.Calculations.Count; i++)
+                {
+                    var calc = g.Calculations[i];
+                    item.Children.Add(new Item
+                    {
+                        Text = $"Calculation {i + 1}: {Json.Number(calc.X)} → "
+                               + (calc.Goal is double v ? v.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : calc.Error != null ? "no result" : "to run"),
+                        Tip = calc.Error, Kind = Item.What.GoalOpt, Key = g.Slug,
+                    });
+                }
+                group.Children.Add(item);
             }
             return group;
         }

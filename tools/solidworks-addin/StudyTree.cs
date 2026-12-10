@@ -20,6 +20,8 @@ namespace Foamtools.SolidWorksAddin
         void ShowPane();
         /// <summary>The What If window of the study's What If named <paramref name="slug"/> (null: a new one).</summary>
         void OpenWhatIf(object doc, Study study, string slug);
+        /// <summary>The Goal Optimization window of the one named <paramref name="slug"/> (null: a new one).</summary>
+        void OpenGoalOptimization(object doc, Study study, string slug);
         /// <summary>The Compare window: the configuration's studies, or a What If's design points (<paramref name="slug"/>).</summary>
         void Compare(object doc, Study study, string slug);
     }
@@ -82,7 +84,7 @@ namespace Foamtools.SolidWorksAddin
                 bool canInsert = group && item.Kind != Item.What.Goals && item.Kind != Item.What.Study;
                 bool whatIf = item != null && item.Kind == Item.What.WhatIf && item.Key != null;
                 bool isGoals = item != null && item.Kind == Item.What.Goals;
-                bool canEmpty = group && item.Kind != Item.What.Study && item.Kind != Item.What.WhatIf;
+                bool canEmpty = group && item.Kind != Item.What.Study && item.Kind != Item.What.WhatIf && item.Kind != Item.What.GoalOpt;
                 insert.Visible = canInsert;
                 if (canInsert) insert.Text = "Insert " + Noun(item.Kind) + "…";
                 foreach (var g in goals) g.Visible = isGoals;
@@ -123,7 +125,7 @@ namespace Foamtools.SolidWorksAddin
             string problem;
             try { s = host.StudyOf(doc, out problem); }
             catch (Exception ex) { s = null; problem = ex.Message; }
-            string now = s == null ? "none:" + problem : string.Join("|", s.Folder, Stamp(s.ChoicesPath), Stamp(s.FactsPath), Stamp(s.ManifestPath), Stamp(s.Config), Stamp(s.ResultsPath), StudiesStamp(s), WhatIfStamp(s));
+            string now = s == null ? "none:" + problem : string.Join("|", s.Folder, Stamp(s.ChoicesPath), Stamp(s.FactsPath), Stamp(s.ManifestPath), Stamp(s.Config), Stamp(s.ResultsPath), StudiesStamp(s), WhatIfStamp(s), GoalOptStamp(s));
             if (!force && now == stamp) return;
             stamp = now;
             study = s;
@@ -156,6 +158,7 @@ namespace Foamtools.SolidWorksAddin
                     + (File.Exists(s.Config) ? (todo == 0 ? "config ready (0 TODO)" : $"config: {todo} TODO") : "no config yet: 1 Geometry");
                 tree.Nodes.Add(Node(Outline.Studies(s)));
                 tree.Nodes.Add(Node(Outline.WhatIfs(s)));
+                tree.Nodes.Add(Node(Outline.GoalOptimizations(s)));
                 foreach (Item item in Outline.Build(c, f, r)) tree.Nodes.Add(Node(item));
                 foreach (TreeNode n in Nodes(tree.Nodes))
                     if (open.Contains(n.FullPath) || (open.Count == 0 && n.Level == 0)) n.Expand();
@@ -186,6 +189,19 @@ namespace Foamtools.SolidWorksAddin
         static string StudiesStamp(Study s)
         {
             try { return string.Join(",", s.All().Select(x => x.Variant + ":" + Stamp(x.ChoicesPath) + Stamp(x.Config) + Stamp(x.ResultsPath))); }
+            catch (Exception) { return "?"; }
+        }
+
+        /// <summary>The Goal Optimization files (each step's results are read into its file).</summary>
+        static string GoalOptStamp(Study s)
+        {
+            try
+            {
+                string dir = GoalOptimization.Dir(s);
+                return Directory.Exists(dir)
+                    ? string.Join(",", Directory.GetFiles(dir, "*" + GoalOptimization.Ext).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Select(Stamp))
+                    : "-";
+            }
             catch (Exception) { return "?"; }
         }
 
@@ -225,7 +241,7 @@ namespace Foamtools.SolidWorksAddin
             : kind == Item.What.Contact ? "contact resistance" : kind == Item.What.MeshLevel ? "mesh level"
             : kind == Item.What.Domain ? "boundary condition" : kind == Item.What.SurfaceGoal ? "surface goal"
             : kind == Item.What.TwoResistor ? "two-resistor component" : kind == Item.What.OuterWall ? "outer wall"
-            : kind == Item.What.WhatIf ? "What If analysis" : "item";
+            : kind == Item.What.WhatIf ? "What If analysis" : kind == Item.What.GoalOpt ? "Goal Optimization" : "item";
 
         void InsertGoal(GoalKind kind)
         {
@@ -263,6 +279,7 @@ namespace Foamtools.SolidWorksAddin
             if (study == null || !(tree.SelectedNode?.Tag is Item item) || item.Kind == Item.What.Info) return;
             if (item.Kind == Item.What.Study) { ActivateSelected(); return; }
             if (item.Kind == Item.What.WhatIf) { OpenWhatIf(item.Key); return; }
+            if (item.Kind == Item.What.GoalOpt) { OpenGoalOptimization(item.Key); return; }
             host.Edit(doc, study, item);
         }
 
@@ -270,6 +287,28 @@ namespace Foamtools.SolidWorksAddin
         {
             try { host.OpenWhatIf(doc, study, slug); }
             catch (Exception ex) { MessageBox.Show(this, "Can't open the What If: " + ex.Message, "foamtools"); }
+        }
+
+        void OpenGoalOptimization(string slug)
+        {
+            try { host.OpenGoalOptimization(doc, study, slug); }
+            catch (Exception ex) { MessageBox.Show(this, "Can't open the Goal Optimization: " + ex.Message, "foamtools"); }
+        }
+
+        void DeleteGoalOptimization(string slug)
+        {
+            GoalOptimization g = GoalOptimization.Find(study, slug);
+            if (g == null) return;
+            var answer = MessageBox.Show(this,
+                $"Send the Goal Optimization \"{g.Name}\" to the Recycle Bin?\n\n(its definition and its steps' sweep files; built cases stay)",
+                "foamtools", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+            try { g.Delete(study); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is OperationCanceledException)
+            {
+                MessageBox.Show(this, "Can't delete it: " + ex.Message, "foamtools");
+            }
+            Reload(true);
         }
 
         void CompareSelected()
@@ -385,6 +424,7 @@ namespace Foamtools.SolidWorksAddin
                 return;
             }
             if (item.Kind == Item.What.WhatIf) { DeleteWhatIf(item.Key); return; }
+            if (item.Kind == Item.What.GoalOpt) { DeleteGoalOptimization(item.Key); return; }
             var c = study.LoadChoices(Settings.Load());
             if (!Outline.Delete(item, c)) return;
             if (item.Kind == Item.What.Goals)

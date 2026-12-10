@@ -288,7 +288,7 @@ namespace Foamtools.SolidWorksAddin
         public List<DesignPoint> Points = new List<DesignPoint>();
 
         public const string Folder = "whatif";
-        const string Ext = ".whatif.json";
+        public const string Ext = ".whatif.json";
 
         public static string Dir(Study s) => Path.Combine(s.Folder, Folder);
         public string FilePath(Study s) => Path.Combine(Dir(s), Slug + Ext);

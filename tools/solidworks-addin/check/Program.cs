@@ -303,6 +303,7 @@ static class Program
         CheckInlets(exe, study, facts, given != null);
         CheckFans(exe, study, facts, given != null);
         CheckPlates(exe, study, facts, given != null);
+        CheckGoalOptimization(exe, study, facts);
 
         // 8. the pane and the tree in plain windows, with the stand-in document
         Application.EnableVisualStyles();
@@ -1596,6 +1597,135 @@ static class Program
     /// <summary>Section 26 (0.17.0): Flow Simulation's Perforated Plate (Complex holes, a loss
     /// coefficient) on an open face and on a fan: read back as written, rendered as
     /// `perforated_plate` on the face's own boundary, shown in the tree, refused elsewhere.</summary>
+    // 27. Goal Optimization (Flow Simulation's Parametric Study, Goal Optimization mode,
+    // help t/5s.html, t/bg.html, t/55.html, t/41.html): the secant method on made-up goal
+    // functions (the range's ends first, Initial Values used instead, a step outside the
+    // bracket brought back, no solution in the range, the maximum number of calculations, a
+    // calculation without a result), the file read back, a step built as a sweep by
+    // foamtools, its results read (K shown in °C), the window and the tree's group.
+    static void CheckGoalOptimization(string exe, Study study, Facts facts)
+    {
+        var c = study.LoadChoices();
+        var ambient = new WhatIf().Offered(c, facts).First(p => p.Kind == WhatIfParameter.Ambient);
+
+        // runs the secant method on f until it stops; the values tried, in order
+        List<double> Drive(GoalOptimization opt, Func<double, double> f, out GoalOptimization.Decision last)
+        {
+            var tried = new List<double>();
+            for (int guard = 0; guard < 60; guard++)
+            {
+                last = opt.Decide();
+                if (last.Stop != null) return tried;
+                opt.Begin(last);
+                foreach (var calc in opt.Calculations.Where(x => x.Pending)) { calc.Goal = f(calc.X); tried.Add(calc.X); }
+            }
+            last = opt.Decide();
+            return tried;
+        }
+
+        var lin = new GoalOptimization { Name = "lin", Slug = "lin", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 55, Deviation = 0.01 };
+        var first = lin.Decide();
+        Expect(first.Next.SequenceEqual(new double[] { 0, 10 }) && first.Stop == null, "the first step: the range's minimum and maximum (" + string.Join(", ", first.Next) + ")");
+        var triedLin = Drive(lin, x => 40 + 3 * x, out var dLin);
+        Expect(dLin.Solved && triedLin.SequenceEqual(new double[] { 0, 10, 5 }) && lin.Calculations.Select(x => x.Step).SequenceEqual(new[] { 1, 1, 2 }),
+               $"a straight line (40 + 3x to 55): solved at the first secant value, x = 5 ({string.Join(", ", triedLin)}; {dLin.Stop})");
+
+        // a curved goal (30 + 50/(1 + x) to 45, x = 7/3): secant values stay in the bracket
+        var curve = new GoalOptimization { Name = "c", Slug = "c", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 45, Deviation = 1e-3, MaxCalculations = 20 };
+        var triedCurve = Drive(curve, x => 30 + 50 / (1 + x), out var dCurve);
+        double xc = curve.Calculations[dCurve.Found >= 0 ? dCurve.Found : 0].X;
+        Expect(dCurve.Solved && Math.Abs(xc - 7.0 / 3) < 0.01 && triedCurve.All(x => x >= 0 && x <= 10) && triedCurve.Count <= 10,
+               $"a curve (30 + 50/(1 + x) to 45 ± 0.001): solved at x = {Json.Number(xc)} (7/3) in {triedCurve.Count} calculations, all in the range: "
+               + string.Join(", ", triedCurve.Select(x => x.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))));
+
+        var steep = new GoalOptimization { Name = "p", Slug = "p", Parameter = ambient, Min = 0.3, Max = 8, Goal = "T", Target = 35, Deviation = 0.25, MaxCalculations = 20 };
+        var triedSteep = Drive(steep, x => 25 + 80 / (Math.Pow(x, 1.5) + 0.2), out var dSteep);
+        Expect(dSteep.Solved && triedSteep.Count <= 6,
+               $"a steep curve (25 + 80/(x^1.5 + 0.2) to 35 ± 0.25): solved in {triedSteep.Count} calculations (plain secant steps: 17), the bracket halved at least every two");
+
+        // the Initial Values given: no calculation at the ends
+        var given = new GoalOptimization { Name = "i", Slug = "i", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 55, Deviation = 0.01, AtMin = 40, AtMax = 70 };
+        var dg = given.Decide();
+        Expect(dg.Next.SequenceEqual(new double[] { 5 }), "Initial Values at both ends: the first calculation is the secant value, 5 (" + string.Join(", ", dg.Next) + ")");
+        var half = new GoalOptimization { Name = "h", Slug = "h", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 55, Deviation = 0.01, AtMin = 40 };
+        Expect(half.Decide().Next.SequenceEqual(new double[] { 10 }), "an Initial Value at the minimum only: the maximum calculated first");
+
+        var none = new GoalOptimization { Name = "n", Slug = "n", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 100, Deviation = 0.5 };
+        Drive(none, x => 40 + 3 * x, out var dNone);
+        Expect(!dNone.Solved && dNone.Stop.Contains("no solution can be found") && none.Calculations.Count == 2,
+               $"no solution in the range (the goal below the target at both ends): stopped after the two ends ({dNone.Stop})");
+
+        var few = new GoalOptimization { Name = "f", Slug = "f", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 45, Deviation = 1e-9, MaxCalculations = 4 };
+        Drive(few, x => 30 + 50 / (1 + x), out var dFew);
+        Expect(!dFew.Solved && dFew.Stop.Contains("maximum number of calculations") && few.Calculations.Count == 4,
+               $"the Maximum number of calculations (4): stopped there ({dFew.Stop})");
+
+        var bad = new GoalOptimization { Name = "b", Slug = "b", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 45 };
+        bad.Begin(bad.Decide());
+        bad.Calculations[0].Goal = 50;
+        bad.Calculations[1].Error = "no results";
+        Expect(bad.Decide().Stop?.Contains("has no result") == true, "a calculation without a result stops it: " + bad.Decide().Stop);
+        var wait = new GoalOptimization { Name = "w", Slug = "w", Parameter = ambient, Min = 0, Max = 10, Goal = "T", Target = 45 };
+        wait.Begin(wait.Decide());
+        Expect(wait.Decide().Waiting && wait.Decide().Next.Count == 0, "calculations not read yet: it waits");
+
+        // the file, a step as a sweep, its results read
+        var g = GoalOptimization.New(study, "Ambient for SoC");
+        g.Parameter = ambient;
+        g.Min = c.AmbientDegC;
+        g.Max = c.AmbientDegC + 10;
+        g.Goal = "T_check_goal";
+        g.Target = 80;
+        g.Deviation = 0.25;
+        g.MaxCalculations = 6;
+        Expect(g.Problems(c, facts, File.ReadAllText(study.Config)).Count == 0, "no problems: " + string.Join("; ", g.Problems(c, facts, File.ReadAllText(study.Config))));
+        var w = g.Begin(g.Decide());
+        g.Save(study);
+        string text = File.ReadAllText(g.FilePath(study));
+        var back = GoalOptimization.Load(g.FilePath(study));
+        Expect(back.ToJson() == text && !text.Contains("\r") && back.Calculations.Count == 2 && back.Parameter.Same(ambient) && back.Goal == g.Goal
+               && GoalOptimization.Find(study, g.Slug) != null && WhatIf.Find(study, g.Slug) == null,
+               $"saved (LF), loaded, saved: the same file {g.FilePath(study)}; not listed as a What If");
+        Expect(w.Slug == g.Slug + "_s1" && w.Points.Count == 2 && w.SweepName(study) == study.Name + "_" + g.Slug + "_s1",
+               $"step 1 as a sweep of its own: {w.SweepName(study)}, its two calculations as design points");
+        w.WriteSweep(study, c, facts);
+        int code = RunSync(exe, w.BuildSweep(study), study.Folder);
+        bool built = code == 0 && Enumerable.Range(0, 2).All(k => File.Exists(Path.Combine(w.CaseDir(study, k), "Allrun")));
+        Expect(built, "foamtools study sweep built step 1: " + w.SweepDir(study));
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        for (int k = 0; k < 2; k++)
+        {
+            double kelvin = 273.15 + (k == 0 ? 70 : 90);
+            File.WriteAllText(Path.Combine(w.CaseDir(study, k), "results.json"),
+                "{\"foamtools_results\": 1, \"case\": \"x\", \"outputs\": [{\"name\": \"T_check_goal\", \"value\": " + kelvin.ToString("R", inv) + ", \"unit\": \"K\"}], "
+                + "\"balance\": {\"in_W\": 1, \"out_W\": 1, \"rel_error\": 0, \"limit\": 0.005}}\n");
+        }
+        g.ReadStep(study, 1, c);
+        var d2 = g.Decide();
+        Expect(g.Calculations[0].Goal is double g0 && Math.Abs(g0 - 70) < 1e-9 && g.Calculations[1].Goal is double g1 && Math.Abs(g1 - 90) < 1e-9
+               && d2.Next.Count == 1 && Math.Abs(d2.Next[0] - (c.AmbientDegC + 5)) < 1e-9,
+               $"step 1's results read (343.15 K and 363.15 K as 70 and 90 °C); the next value {string.Join(", ", d2.Next)} (the middle: {Json.Number(c.AmbientDegC + 5)})");
+        g.Save(study);
+
+        // the window and the tree
+        Application.EnableVisualStyles();
+        using (var form = new GoalOptForm(study, g, null))
+        {
+            form.CreateControl();
+            Expect(form.VariableBox.SelectedIndex >= 0 && form.VariableBox.Items.Count >= 2 && form.Calculations.Items.Count == 2
+                   && form.NextText.StartsWith("Next (Run): " + Json.Number(c.AmbientDegC + 5)),
+                   $"the window: {form.VariableBox.Items.Count} input variables offered, the ambient picked, {form.Calculations.Items.Count} calculations listed; \"{form.NextText}\"");
+        }
+        var group = Outline.GoalOptimizations(study);
+        Expect(group.Children.Count == 1 && group.Children[0].Text.Contains("2 calculations, to go on") && group.Children[0].CanDelete
+               && group.Children[0].Children.Count == 3,
+               "the study tree's Goal Optimizations group: " + group.Children.FirstOrDefault()?.Text);
+        g.Delete(study);
+        Expect(!File.Exists(g.FilePath(study)) && !File.Exists(w.SweepFile(study)) && GoalOptimization.All(study).Count == 0,
+               "Delete: its file and its steps' sweep files to the Recycle Bin");
+        if (Directory.Exists(w.SweepDir(study))) Directory.Delete(w.SweepDir(study), true);
+    }
+
     static void CheckPlates(string exe, Study study, Facts facts, bool full)
     {
         string choicesBefore = File.ReadAllText(study.ChoicesPath);
@@ -1938,6 +2068,8 @@ static class Program
         public void ShowPane() { }
         public readonly List<string> WhatIfs = new List<string>(), Compares = new List<string>();
         public void OpenWhatIf(object doc, Study s, string slug) => WhatIfs.Add(slug ?? "(new)");
+        public readonly List<string> GoalOpts = new List<string>();
+        public void OpenGoalOptimization(object doc, Study s, string slug) => GoalOpts.Add(slug ?? "(new)");
         public void Compare(object doc, Study s, string slug) => Compares.Add(slug ?? "(studies)");
     }
 
@@ -2054,6 +2186,7 @@ static class Program
         public void InsertGoal(object doc, Study s, GoalKind kind) { }
         public void ShowPane() { }
         public void OpenWhatIf(object doc, Study s, string slug) { }
+        public void OpenGoalOptimization(object doc, Study s, string slug) { }
         public void Compare(object doc, Study s, string slug) { }
     }
 

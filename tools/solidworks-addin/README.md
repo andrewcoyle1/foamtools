@@ -1,4 +1,4 @@
-# foamtools add-in for SOLIDWORKS (0.17.0)
+# foamtools add-in for SOLIDWORKS (0.18.0)
 
 Sets up, runs and reads foamtools cases from inside SOLIDWORKS, the way Flow Simulation
 does: a **foamtools** CommandManager tab whose commands open PropertyManager pages where
@@ -31,6 +31,8 @@ more studies (Flow Simulation's projects: Clone study), which share its export:
     whatif\<name>.sweep.yaml    the foamtools sweep it writes when built: don't edit
     whatif\<name>\dp<k>\        a design point's geometry (dimension parameters): export\, geometry\, its config
     cases\<case>_<name>\        the What If's sweep: study.json and a case per design point (<sweep>_dp1 ...)
+    whatif\<name>.goalopt.json  a Goal Optimization (0.18.0): its definition and the calculations so far
+    whatif\<name>_s<k>.sweep.yaml, cases\<case>_<name>_s<k>\   its step k, built and run as a sweep
 ```
 
 A study's name in the tree is the choices' `title` (it isn't rendered into the config);
@@ -62,6 +64,7 @@ deleted one goes to the Recycle Bin.
 | Results | reads the case's results into the goal table (asks to pull first if they aren't here) |
 | Report | Flow Simulation's Report (its help, Report, `UG_HTML/main/t/6y.html`: "analysis report in ... HTML file formats"; 0.14.0): `foamtools report` of the active study's case with its choices into `report.html` in the study's folder, then opened in the browser. One self-contained page (no files beside it, no network): the goals (equation goals worked out as in the goal table) with delta, criterion and progress, the energy balance, a goal plot per goal (hover for values), the cut plots, the setup as solved (the config's materials, regions, boundaries, contacts; body notes from the choices) and every output. Also step 8 in the task pane |
 | What If | the active study's What If analysis (the last one; a new one if it has none; more in the study tree): below |
+| Goal Optimization | the active study's Goal Optimization (the last one; a new one if it has none; more in the study tree): below |
 | Compare | the goals of the configuration's studies and What If design points side by side: below |
 
 Bodies selected before a command go into its page. OK saves the choices and renders the
@@ -177,6 +180,39 @@ succeeded or not; the document isn't saved (its save flag is set, as by any edit
 study's document must be the active one. Contact resistance in K/W uses the study's
 contact areas, not the design point's.
 
+## Goal Optimization (0.18.0)
+
+Flow Simulation's Parametric Study in Goal Optimization mode (its help "Goal
+Optimization", `t/5s.html`; "Make a Goal Optimization Study", `t/bg.html`; "Criteria",
+`t/55.html`; "Study Options", `t/41.html`): one input variable varied within a Range
+(Minimum, Maximum) until the target goal equals the Target Value within the Maximum
+Deviation. The window holds the Input variable (the settings What If's *Add Simulation
+Parameter* offers; not dimensions yet), the Range, the Target goal (the study's goals, or
+any output's name), the Target Value and Maximum Deviation (in the goal table's units:
+temperatures in °C, a deviation in K), the Initial Values (the goal at the variable's
+minimum and maximum if known: those calculations are skipped), the Maximum number of
+calculations (2-50), and the calculations so far with what comes next.
+
+As the help says, the first two calculations are at the range's ends, then "the secant
+method is used for choosing the new value". Here the secant runs through the two values
+nearest the target and stays inside the bracket (the neighbouring values either side of
+it); when the bracket hasn't halved over two calculations the next value is its middle (a
+steep test curve took 17 calculations without it, 5 with it). It stops when a goal is
+within the deviation, at the maximum number of calculations, when the goal is on the same
+side of the target at both ends ("no solution can be found in the specified variable
+parameter range"), or when a calculation has no result.
+
+*Run…* is the Run dialog, then step after step without asking: the step's values built as
+a sweep of their own (`whatif\<name>_s<k>.sweep.yaml`, `study sweep ... --out cases`),
+`push`, `run --clean`, `status` every minute until it ends, `pull`, `results` for each
+calculation, the goal read from its `results.json` into the Goal Optimization's file, then
+the next step. A step that doesn't start (push failing) is taken out again; Stop (stop
+following) leaves the running step, and *Run…* later follows it again. Changing the
+definition clears the calculations (built cases stay); *Clear Calculations* does it by
+hand. *Compare* opens Compare with the study and every calculation, the target goal first.
+Flow Simulation's options to save full results or only the final design point's, and to
+start from the previous results, aren't offered: every case is kept and starts from scratch.
+
 ## Compare (0.10.0)
 
 Flow Simulation's Compare (Goal Plot, table, Delta mode). *Projects to compare* lists the
@@ -199,7 +235,10 @@ results): double click makes one active; right click to clone or rename, or *Com
 studies…*; Delete sends one to the Recycle Bin. Then the study's What If analyses: each
 with its input variables and design points (`*` edited, and their state); double click
 opens it (on the group: a new one, its name asked), right click *Compare design points…*,
-Delete sends its files to the Recycle Bin (a built sweep in `cases` stays). Then the active study's
+Delete sends its files to the Recycle Bin (a built sweep in `cases` stays). Then its Goal
+Optimizations (0.18.0): each with its definition and calculations (value → goal); double
+click opens it (on the group: a new one), Delete sends its file and its steps' sweep files
+to the Recycle Bin. Then the active study's
 choices as Flow Simulation's analysis tree lists its input: general settings, the
 computational domain, boundary conditions (one per domain face, e.g. `x max: wall at 30 °C`),
 bodies left out, materials (grouped, with k), heat sources (with the total), radiative surfaces,
@@ -307,6 +346,8 @@ same path needs no new registration.
 ```
 
 ## Checking without SOLIDWORKS
+
+Section 27 (0.18.0): Goal Optimization: the secant method on made-up goals (a straight line solved at its first secant value; 30 + 50/(1 + x) to ±0.001 in 10 calculations, all inside the range; a steep curve in 5; Initial Values used instead of calculating the ends; no solution in the range; the maximum number of calculations; a calculation without a result; waiting for results), the file saved, loaded and saved the same, step 1 built as a sweep by `foamtools study sweep`, its results read (K shown in °C) and the next value, the window drawn with the calculations, the tree's group, Delete.
 
 Section 26 (0.17.0): perforated plates on an open domain face and on a fan (radiation off, the choices put back after): the loss coefficients read back, one below 0 dropped, none written for a wall, the config's `open_<face>` and `fan_<face>` with `perforated_plate`, `foamtools check`, the tree's items, and deleting the plate leaving the face plainly open.
 

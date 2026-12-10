@@ -25,7 +25,7 @@ namespace Foamtools.SolidWorksAddin
     /// PropertyManager pages and listed in the study tree; each change renders the config
     /// again (Apply).
     /// </summary>
-    public sealed class StudyPane : UserControl, IWhatIfHost, ICompareHost
+    public sealed class StudyPane : UserControl, IWhatIfHost, ICompareHost, IGoalOptHost
     {
         readonly Func<DocInfo> activeDoc;
         readonly Runner runner = new Runner();
@@ -41,6 +41,7 @@ namespace Foamtools.SolidWorksAddin
         readonly Runner probe = new Runner();
         Study watched;          // a run being followed until it ends, then loaded
         WhatIf watchedWhatIf;   // ... a What If's design points (queued on the host), or null
+        GoalOptimization watchedGoalOpt;   // ... and the Goal Optimization whose step they are, or null
         readonly TextBox log = new TextBox
         {
             Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false,
@@ -403,10 +404,11 @@ namespace Foamtools.SolidWorksAddin
             }
         }
 
-        void StartWatching(Study s, WhatIf w = null)
+        void StartWatching(Study s, WhatIf w = null, GoalOptimization g = null)
         {
             watched = s;
             watchedWhatIf = w;
+            watchedGoalOpt = g;
             runState.Text = $"Run of {Running(s, w)}: started {DateTime.Now:HH:mm}; checked every minute, results loaded when it ends (Stop: stop following)";
             watchTimer.Start();
             stopButton.Enabled = true;
@@ -418,6 +420,7 @@ namespace Foamtools.SolidWorksAddin
             watchTimer.Stop();
             watched = null;
             watchedWhatIf = null;
+            watchedGoalOpt = null;
             runState.Text = "";
             Append(why);
             stopButton.Enabled = runner.Busy;
@@ -429,6 +432,7 @@ namespace Foamtools.SolidWorksAddin
         {
             Study s = watched;
             WhatIf w = watchedWhatIf;
+            GoalOptimization go = watchedGoalOpt;
             if (s == null || runner.Busy || probe.Busy) return;
             string exe = Runner.FindFoamtools(exePath.Text.Trim());
             if (exe == null) return;
@@ -451,7 +455,8 @@ namespace Foamtools.SolidWorksAddin
                         return;
                     }
                     StopWatching($"The run of {Running(s, w)} has ended: pulling its results.");
-                    if (w != null) RunSteps(s, ok => CompareWhatIf(s, w), WhatIfResultSteps(s, w).ToArray());
+                    if (go != null) RunSteps(s, ok => BeginInvoke((Action)(() => GoalOptRead(s, go))), WhatIfResultSteps(s, w).ToArray());
+                    else if (w != null) RunSteps(s, ok => CompareWhatIf(s, w), WhatIfResultSteps(s, w).ToArray());
                     else RunSteps(s, Cmd("pull", x => x.Pull()), Cmd("results", x => x.Results(), after: ShowResults));
                 })));
             }
@@ -685,6 +690,172 @@ namespace Foamtools.SolidWorksAddin
             var keys = new List<string> { "study:" + (s.Variant ?? "") };
             for (int k = 0; k < w.Points.Count; k++) keys.Add("case:" + Path.GetFullPath(w.CaseDir(s, k)));
             OpenCompare(s, keys, "study:" + (s.Variant ?? ""), w.Outputs);
+        }
+
+        // --- Goal Optimization (Flow Simulation's Parametric Study, Goal Optimization mode) ---
+
+        readonly Dictionary<string, GoalOptForm> goalOptForms = new Dictionary<string, GoalOptForm>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The Goal Optimization window of the study's one named <paramref name="slug"/>;
+        /// null: a new one (its name asked).</summary>
+        public void OpenGoalOptimization(Study s, string slug)
+        {
+            if (s == null) return;
+            GoalOptimization g;
+            if (slug == null)
+            {
+                string name = Microsoft.VisualBasic.Interaction.InputBox(
+                    $"A new Goal Optimization of the study \"{s.Title()}\": one input variable varied within a range until a goal reaches its target value.\n\nName:",
+                    "New Goal Optimization", "Goal Optimization " + (GoalOptimization.All(s).Count + 1));
+                if (string.IsNullOrWhiteSpace(name)) return;
+                g = GoalOptimization.New(s, name);
+                g.Save(s);
+                Append($"Goal Optimization \"{g.Name}\": {Path.Combine(WhatIf.Folder, g.Slug + GoalOptimization.Ext)}");
+                WhatIfChanged(s);
+            }
+            else
+            {
+                g = GoalOptimization.Find(s, slug);
+                if (g == null) { Append($"No Goal Optimization {slug} in {GoalOptimization.Dir(s)}."); return; }
+            }
+            string key = g.FilePath(s);
+            if (goalOptForms.TryGetValue(key, out GoalOptForm open) && !open.IsDisposed) { open.Activate(); return; }
+            var form = new GoalOptForm(s, g, this);
+            goalOptForms[key] = form;
+            form.FormClosed += (o, e) => goalOptForms.Remove(key);
+            form.Show(this);
+        }
+
+        /// <summary>Why the Goal Optimization can't run now, or null.</summary>
+        string GoalOptProblem(Study s, GoalOptimization g)
+        {
+            if (runner.Busy) return "A command is running: wait for it (or Stop).";
+            if (watched != null) return $"Following the run of {Running(watched, watchedWhatIf)}: Stop following it first.";
+            if (!File.Exists(s.Config)) return $"No config yet ({s.Config}): run 1 Geometry first.";
+            var problems = g.Problems(s.LoadChoices(settings), s.LoadFacts(), File.ReadAllText(s.Config));
+            if (problems.Count > 0) return $"Goal Optimization \"{g.Name}\": " + string.Join("; ", problems);
+            if (g.Parameter.IsDimension) return $"Goal Optimization \"{g.Name}\": a dimension as the input variable isn't offered yet.";
+            return null;
+        }
+
+        /// <summary>Saved or moved on: its window shows it again, the tree lists it again.</summary>
+        void GoalOptSaved(Study s, GoalOptimization g)
+        {
+            if (goalOptForms.TryGetValue(g.FilePath(s), out GoalOptForm f) && !f.IsDisposed && f.Optimization == g) f.Fill();
+            WhatIfChanged(s);
+        }
+
+        /// <summary>Run: calculations already started are followed; else the Run dialog, then the
+        /// next calculations (built, pushed, run, followed, pulled, read), on and on until the
+        /// goal is within the deviation, the calculations run out, or no solution is in the range.</summary>
+        public void RunGoalOptimization(Study s, GoalOptimization g)
+        {
+            string problem = GoalOptProblem(s, g);
+            if (problem != null) { Append(problem); return; }
+            var d = g.Decide();
+            if (d.Stop != null) { Append($"Goal Optimization \"{g.Name}\": {d.Stop}."); return; }
+            if (d.Waiting)
+            {
+                Append($"Goal Optimization \"{g.Name}\": following step {g.LastStep}'s calculations (started earlier).");
+                StartWatching(s, g.StepWhatIf(g.LastStep), g);
+                return;
+            }
+            string exe = Runner.FindFoamtools(exePath.Text.Trim());
+            if (exe == null) { Append("foamtools.exe not found: give its path below."); return; }
+            int code;
+            List<string> lines;
+            try { code = Runner.Capture(exe, new[] { "hosts" }, s.Folder, 20000, out lines); }
+            catch (Exception ex) { Append("foamtools hosts: " + ex.Message); return; }
+            var hosts = RunForm.ParseHosts(lines);
+            if (code != 0 || hosts.Count == 0)
+            {
+                Append("foamtools hosts: no run hosts (" + string.Join(" ", lines) + "). Set them up in ~/.foamtools.yaml (README).");
+                return;
+            }
+            Choices c = s.LoadChoices(settings);
+            using (var form = new RunForm($"Goal Optimization \"{g.Name}\"", hosts, HostSetting(), c.Processes ?? 1, false))
+            {
+                if (form.ShowDialog(this) != DialogResult.OK) return;
+                Put("host", form.Host ?? "");
+                s.Host = form.Host;
+                var steps = new List<Command>();
+                int? wanted = form.Processes > 1 ? (int?)form.Processes : null;
+                if (wanted != c.Processes)
+                {
+                    c.Processes = wanted;
+                    c.Save(s.ChoicesPath);
+                    Append($"processes: {form.Processes} (choices saved; the config is rendered again)");
+                    steps.Add(ApplyCommand());
+                }
+                GoalOptStep(s, g, steps);
+            }
+        }
+
+        /// <summary>The secant method's next values as a step: a sweep built, pushed and queued,
+        /// then followed. A step that doesn't start is taken out again (Run tries it again).</summary>
+        void GoalOptStep(Study s, GoalOptimization g, List<Command> steps)
+        {
+            var d = g.Decide();
+            if (d.Stop != null)
+            {
+                Append($"Goal Optimization \"{g.Name}\": {d.Stop}.");
+                GoalOptSaved(s, g);
+                return;
+            }
+            if (d.Waiting) return;
+            WhatIf w = g.Begin(d);
+            int step = g.LastStep;
+            try { g.Save(s); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Append($"Goal Optimization \"{g.Name}\": can't save it: {ex.Message}");
+                g.Calculations.RemoveAll(x => x.Step == step);
+                return;
+            }
+            GoalOptSaved(s, g);
+            string unit = g.Parameter.UnitFor(s.LoadChoices(settings));
+            Append($"Goal Optimization \"{g.Name}\", step {step}: {g.Parameter.Text} = "
+                   + string.Join(", ", d.Next.Select(Json.Number)) + (unit.Length > 0 ? " " + unit : ""));
+            steps.Add(Cmd("sweep", x => w.BuildSweep(x), x => w.WriteSweep(x, x.LoadChoices(settings), x.LoadFacts()),
+                after: x => Append($"Built {w.Points.Count} calculation{(w.Points.Count == 1 ? "" : "s")} into {w.SweepDir(x)}.")));
+            steps.Add(Cmd("push", x => w.Push(x)));
+            steps.Add(Cmd("run", x => w.Run(x), after: x =>
+            {
+                Append($"Queued step {step} on the run host; followed every minute, the next step made when it ends.");
+                StartWatching(x, w, g);
+            }));
+            RunSteps(s, ok =>
+            {
+                if (ok) return;
+                g.Calculations.RemoveAll(x => x.Step == step && x.Pending);
+                try { g.Save(s); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { /* said below */ }
+                Append($"Goal Optimization \"{g.Name}\": step {step} didn't start; its calculations are taken out again (Run tries again).");
+                GoalOptSaved(s, g);
+            }, steps.ToArray());
+        }
+
+        /// <summary>The step's results read (the goal per calculation), then on to the next step.</summary>
+        void GoalOptRead(Study s, GoalOptimization g)
+        {
+            int step = g.LastStep;
+            g.ReadStep(s, step, s.LoadChoices(settings));
+            try { g.Save(s); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Append("Saving the Goal Optimization: " + ex.Message); }
+            foreach (var c in g.Calculations.Where(x => x.Step == step))
+                Append($"  {g.Parameter.Text} = {Json.Number(c.X)}: " + (c.Goal is double v ? $"{g.Goal} = {v.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}" : "no result: " + c.Error));
+            GoalOptSaved(s, g);
+            GoalOptStep(s, g, new List<Command>());
+        }
+
+        /// <summary>Compare: the study and every calculation with results, the target goal first.</summary>
+        public void CompareGoalOptimization(Study s, GoalOptimization g)
+        {
+            var keys = new List<string> { "study:" + (s.Variant ?? "") };
+            foreach (var c in g.Calculations)
+                keys.Add("case:" + Path.GetFullPath(g.StepWhatIf(c.Step).CaseDir(s, c.Point)));
+            var goals = new List<string> { g.Goal };
+            goals.AddRange(s.LoadChoices(settings).AllGoals.Where(x => x != g.Goal));
+            OpenCompare(s, keys, "study:" + (s.Variant ?? ""), goals);
         }
 
         CompareForm compareForm;
