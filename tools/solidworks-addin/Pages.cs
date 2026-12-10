@@ -221,14 +221,53 @@ namespace Foamtools.SolidWorksAddin
         /// (<see cref="TextField"/> etc.); OnClose reads only those and the selection boxes,
         /// as the help's examples do.
         /// </summary>
+        /// <remarks>OK on values the page refuses (Commit false: it said why) keeps the page
+        /// open with its picks, as the help's "Trap Error When Closing PropertyManager Page"
+        /// example (VB.NET) does: OnClose raises a COMException with HRESULT 1 (S_FALSE),
+        /// which leaves an unpinned page on screen without AfterClose (the OnClose remarks).
+        /// Why it refused is shown once OnClose has returned (<see cref="Later"/>): in the
+        /// page's message box and as a warning.</remarks>
         public void OnClose(int Reason)
         {
             closing = true;
             pending.Clear();
-            try { OnClosing(); } catch (Exception) { }
-            if (Reason != (int)swPropertyManagerPageCloseReasons_e.swPropertyManagerPageClose_Okay) return;
-            try { committed = Commit(); }
+            if (Reason != (int)swPropertyManagerPageCloseReasons_e.swPropertyManagerPageClose_Okay)
+            {
+                try { OnClosing(); } catch (Exception) { }
+                return;
+            }
+            bool refused = false;
+            try { committed = Commit(); refused = !committed; }
             catch (Exception ex) { Warn($"{title}: {ex.GetType().Name}: {ex.Message}"); }
+            if (refused)
+            {
+                closing = false;
+                var said = pending.Count > 0 ? pending.ToList() : new List<string> { title + ": not saved." };
+                pending.Clear();
+                Later(() =>
+                {
+                    if (Open != this) return;
+                    try { Message(string.Join("\n", said)); } catch (Exception) { }
+                    foreach (string text in said) Session.Warn(text);
+                });
+                throw new COMException(title + ": kept open (" + said[0] + ")", 1);
+            }
+            try { OnClosing(); } catch (Exception) { }
+        }
+
+        /// <summary>Runs <paramref name="action"/> on this (SOLIDWORKS') thread once the
+        /// handler running now has returned: a one-shot WinForms timer, which needs no window
+        /// of ours.</summary>
+        static void Later(Action action)
+        {
+            var timer = new System.Windows.Forms.Timer { Interval = 50 };
+            timer.Tick += (o, e) =>
+            {
+                timer.Stop();
+                timer.Dispose();
+                try { action(); } catch (Exception) { }
+            };
+            timer.Start();
         }
 
         public void AfterClose()

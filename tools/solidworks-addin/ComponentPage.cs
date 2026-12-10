@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -20,6 +21,7 @@ namespace Foamtools.SolidWorksAddin
         readonly ComponentChoice original;  // null: a new component
         readonly TextField name;
         readonly NumberField power, thetaJc, thetaJb;
+        bool powerTyped, filling;  // the power changed by hand; being set from the body
 
         /// <param name="key">The component edited, or null: a new one.</param>
         /// <param name="pickFaces">Faces selected when the page opened: they go into the top box.</param>
@@ -56,6 +58,28 @@ namespace Foamtools.SolidWorksAddin
                            0, 10000, original?.PowerW ?? 1, 0.1);
             name = Text(g, 23, "Name (letters, digits, _)", "The component's name in the study tree and the config's comments",
                         original?.Name ?? NewName(c));
+        }
+
+        /// <summary>A new component takes its body's heat source as its power, until the
+        /// power is typed: Flow Simulation's component power replaces the body's.</summary>
+        public override void OnSelectionboxListChanged(int Id, int Count)
+        {
+            if (original != null || powerTyped) return;
+            try
+            {
+                string body = Bodies.SelectedFaces(Session.App, Doc, Id == 10 ? 1 : 2, Facts, out _).Select(f => f.Body).FirstOrDefault();
+                if (body != null && Choices.Bodies.TryGetValue(body, out BodyChoice b) && b.PowerW is double p)
+                {
+                    filling = true;
+                    try { power.Value = p; } finally { filling = false; }
+                }
+            }
+            catch (Exception) { /* a convenience: no failure into SOLIDWORKS */ }
+        }
+
+        protected override void NumberChanged(int id, double value)
+        {
+            if (id == 22 && !filling) powerTyped = true;
         }
 
         static string NewName(Choices c)
@@ -112,6 +136,16 @@ namespace Foamtools.SolidWorksAddin
                 Warn("Two-resistor component: θJC and θJB must be above 0 K/W.");
                 return false;
             }
+            // the body's own heat source: the component's power takes its place (the render
+            // counts only that), so it moves into the component or the page says so
+            c.Bodies.TryGetValue(body, out BodyChoice bc);
+            if (bc?.PowerW is double p && Math.Abs(p - power.Value) > 1e-9 * Math.Max(1, p))
+            {
+                Warn($"Two-resistor component: {body} has a heat source of {F(p)} W (Heat sources); the component's power takes its place. "
+                     + $"Set the heat generation rate here to {F(p)} W to move it into the component, or delete that heat source first.");
+                return false;
+            }
+            if (bc != null) bc.PowerW = null;
             FaceChoice Plain(FaceChoice f) { var r = f.Copy(); r.Emissivity = null; r.Surface = null; r.Note = ""; return r; }
             var comp = new ComponentChoice
             {

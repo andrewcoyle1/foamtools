@@ -749,6 +749,14 @@ static class Program
                     bad.Add(name + " (override CheckChanged etc.): " + line.Trim());
             }
         }
+        // a refused OK keeps the page open: OnClose raises HRESULT 1 (S_FALSE) as the help's
+        // VB.NET example, and the domain page's box stays drawn (OnClosing after Commit)
+        string pagesSrc = File.ReadAllText(Path.Combine(dir, "Pages.cs"));
+        int on = pagesSrc.IndexOf("public void OnClose(int Reason)", StringComparison.Ordinal);
+        string body = on < 0 ? "" : pagesSrc.Substring(on, pagesSrc.IndexOf("static void Later", on, StringComparison.Ordinal) - on);
+        int commit = body.IndexOf("Commit()", StringComparison.Ordinal), thrown = body.IndexOf("throw new COMException(", StringComparison.Ordinal);
+        Expect(commit > 0 && thrown > commit && body.Contains("\", 1);") && body.LastIndexOf("OnClosing()", StringComparison.Ordinal) > thrown,
+               "OnClose: a refused OK raises S_FALSE (the page stays open, its box drawn); OnClosing only once it closes");
         Expect(pages >= 13 && bad.Count == 0,
                $"{pages} pages hold no bare text/number/check/combo control and warn through the page"
                + (bad.Count > 0 ? ": " + string.Join(" | ", bad) : ""));
