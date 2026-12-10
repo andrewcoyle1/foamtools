@@ -766,6 +766,13 @@ Verification reference values are generated, never typed: in
   built a minute earlier in the add-in's study folder: `remove_tree` retries for 30 s.
   The lasting refusal was an emptied folder OneDrive had marked read-only (Windows won't
   delete a read-only folder; plain `shutil.rmtree` fails on one): it clears the mark.
+- The Mac slept mid-run (10 Dec 2026): its Energy setting puts it to sleep after 1 min,
+  and a push/run over ssh only dark-wakes it; `caffeinate -i` holds idle sleep off but not
+  a dark wake's return to sleep, so the job ran in ~45 s maintenance wakes (87 sleeps,
+  ~25 % of wall time lost, the cable link down at each: ssh "banner exchange: Connection
+  aborted", then the Wi-Fi fallback). Jobs now run under `caffeinate -i -s` after a
+  `caffeinate -u` (full wake). The dashboard's rate was by ExecutionTime (CPU time, stops
+  in sleep): now by ClockTime. Better still: the Mac set never to sleep on power.
 - log.remote is written by the job and the settle watcher: open it for appending
   (`>>`), or one overwrites the other.
 

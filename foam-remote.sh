@@ -89,8 +89,14 @@ mpi_path() {
 }
 
 # keeps the Mac awake while a job runs; nothing elsewhere
+# -i alone held only idle sleep off: a Mac asleep when the job was started over ssh (sleep
+# 1 min in its Energy settings) ran it in maintenance dark wakes, back to sleep every ~45 s
+# with the cable link down each time (10 Dec 2026: 87 sleeps, ~25 % of the run's wall time
+# lost, ssh "banner exchange: Connection aborted"). -s holds system sleep off on AC power;
+# wake_up declares user activity, so a dark wake becomes a full one.
 AWAKE=""
-[ -x /usr/bin/caffeinate ] && AWAKE="/usr/bin/caffeinate -i"
+[ -x /usr/bin/caffeinate ] && AWAKE="/usr/bin/caffeinate -i -s"
+wake_up() { [ -x /usr/bin/caffeinate ] && /usr/bin/caffeinate -u -t 5 > /dev/null 2>&1 & }
 
 need_case() {
     case "$name" in ..* | */..* | /*) echo "Bad case name '$name'"; exit 1 ;; esac
@@ -138,6 +144,7 @@ start_job() {
         chmod +x "$f"
     done
     stop_watcher
+    wake_up
     : > log.remote
     nohup $AWAKE "$BASH" "$SELF" job "$name" "$cmd" >> log.remote 2>&1 < /dev/null &
     job_pid=$!
@@ -319,7 +326,10 @@ dash_solver() {  # <log> <endTime> <"region target ...": residualControl; region
                          tmin[reg] = a[1]; tmax[reg] = a[2]; hasT = 1; next }
         /^ExecutionTime = / {
             exline = $0
-            if (seen) { if (!h0) { t0 = t; e0 = $3; h0 = 1 } t1 = t; e1 = $3 }
+            # the rate by wall clock (ClockTime): ExecutionTime is CPU time, which stops
+            # while the host sleeps (a rate 2x too high on 10 Dec 2026)
+            w = ($5 == "ClockTime") ? $7 : $3
+            if (seen) { if (!h0) { t0 = t; e0 = w; h0 = 1 } t1 = t; e1 = w }
             next
         }
         /^End$/ { ended = 1 }
@@ -519,6 +529,7 @@ case "$action" in
         need_env
         : > queue.log
         rm -f .queue.stop
+        wake_up
         nohup $AWAKE "$BASH" "$SELF" queue-run "$name" $clean "$@" >> queue.log 2>&1 < /dev/null &
         write_pid .queue.pid $!
         echo "Queued $# cases in $CASES/$name (pid $!, progress in queue.log):"

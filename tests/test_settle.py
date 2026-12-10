@@ -359,3 +359,23 @@ def test_frame_of_a_study_follows_its_queue(tmp_path):
     (cases / "s" / "queue.log").write_text("", newline="\n")
     r = _frame(cases, "s")
     assert r.stdout.splitlines()[:2] == ["@queue 0 ended", "@state none"]
+
+
+@pytestmark_bash
+def test_watch_rate_is_by_wall_clock(tmp_path):
+    # ExecutionTime is CPU time: it stops while the host sleeps, so the rate and the time
+    # left came out 2x too good on a Mac that slept mid-run (10 Dec 2026).
+    case = tmp_path / "cases" / "c"
+    (case / "system").mkdir(parents=True)
+    (case / "system/controlDict").write_text(
+        "application chtMultiRegionSimpleFoam;\nendTime 1000;\n", newline="\n"
+    )
+    log = "".join(
+        f"Time = {i}\n\nExecutionTime = {10.0 * i} s  ClockTime = {20 * i} s\n\n"
+        for i in range(1, 101)
+    )
+    (case / "log.chtMultiRegionSimpleFoam").write_text(log, newline="\n")
+    (case / "log.remote").write_text("", newline="\n")
+    r = _frame(tmp_path / "cases", "c")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "0.05 it/s" in r.stdout and "to endTime 5:00:00" in r.stdout, r.stdout
